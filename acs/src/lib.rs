@@ -9,6 +9,7 @@ pub mod models;
 pub mod provision;
 pub mod soap;
 pub mod state;
+pub mod nbi;
 pub mod optical;
 pub mod web;
 
@@ -69,6 +70,21 @@ pub async fn run(cfg: Config) -> anyhow::Result<()> {
     tracing::info!("Dashboard admin di http://{admin_addr}");
 
     spawn_maintenance(st.clone());
+
+    // API NBI (kompatibel GenieACS) untuk aplikasi lain; hanya bila port & password diisi.
+    if cfg.nbi_port != 0 && !cfg.nbi_password.is_empty() {
+        let nbi_addr: SocketAddr = format!("{}:{}", cfg.nbi_bind, cfg.nbi_port).parse()?;
+        let nbi_listener = tokio::net::TcpListener::bind(nbi_addr).await?;
+        tracing::info!("NBI (kompatibel GenieACS) di http://{nbi_addr} (Basic auth, user {})", cfg.nbi_username);
+        let app = nbi::router(st.clone());
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(nbi_listener, app).with_graceful_shutdown(shutdown_signal()).await {
+                tracing::error!("NBI berhenti: {e}");
+            }
+        });
+    } else if cfg.nbi_port != 0 {
+        tracing::warn!("NBI_PORT diisi tetapi NBI_PASSWORD kosong; NBI tidak dijalankan");
+    }
 
     let cwmp = axum::serve(
         cwmp_listener,

@@ -44,6 +44,11 @@ pub struct Config {
     pub log_retention_days: i64,
     pub log_max_rows: i64,
     pub auto_refresh_on_bootstrap: bool,
+    /// API kompatibel NBI GenieACS (0 = nonaktif). Hanya aktif bila NBI_PASSWORD diisi.
+    pub nbi_port: u16,
+    pub nbi_bind: String,
+    pub nbi_username: String,
+    pub nbi_password: String,
 }
 
 fn var(key: &str, default: &str) -> String {
@@ -103,6 +108,10 @@ impl Config {
             log_retention_days: parse("LOG_RETENTION_DAYS", 7i64)?,
             log_max_rows: parse("LOG_MAX_ROWS", 50_000i64)?,
             auto_refresh_on_bootstrap: parse_bool("AUTO_REFRESH_ON_BOOTSTRAP", true),
+            nbi_port: parse("NBI_PORT", 0u16)?,
+            nbi_bind: var("NBI_BIND", "127.0.0.1"),
+            nbi_username: var("NBI_USERNAME", "nbi"),
+            nbi_password: var("NBI_PASSWORD", ""),
         };
         if cfg.admin_pass.is_empty() {
             anyhow::bail!("ADMIN_PASS wajib diisi (lihat .env.example)");
@@ -134,6 +143,10 @@ impl Config {
             log_retention_days: 7,
             log_max_rows: 50_000,
             auto_refresh_on_bootstrap: false,
+            nbi_port: 0,
+            nbi_bind: "127.0.0.1".into(),
+            nbi_username: "nbi".into(),
+            nbi_password: "nbipass".into(),
         }
     }
 }
