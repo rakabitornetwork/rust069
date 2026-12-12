@@ -269,12 +269,19 @@ function devicePage(id) {
         this.$nextTick(icons);
       } catch (e) { if (!quiet) toast(e.message, 'err'); }
     },
+    // Daya optik: tampilkan dBm (hasil konversi server) + nilai mentah; bila tak bisa dikonversi, mentah saja.
+    optical(s, k) {
+      const raw = s[k + '_power'];
+      if (raw === undefined || raw === null || raw === '') return null;
+      const dbm = s[k + '_dbm'];
+      return dbm === undefined ? raw + ' (mentah, satuan tidak dikenali)' : dbm.toFixed(2) + ' dBm  (mentah ' + raw + ', ' + s[k + '_unit'] + ')';
+    },
     infoRows() {
       const d = this.d, s = this.info.summary || {};
       return [
         ['Serial Number', d.serial_number], ['OUI', d.oui], ['Manufacturer', d.manufacturer], ['Product Class', d.product_class],
         ['Model', s.model_name], ['Firmware', d.software_version], ['Hardware', d.hardware_version], ['IP WAN', d.ip_address],
-        ['MAC WAN', s.mac_address], ['SSID 1', s.ssid], ['Optical RX', s.rx_power], ['Optical TX', s.tx_power],
+        ['MAC WAN', s.mac_address], ['SSID 1', s.ssid], ['Optical RX', this.optical(s, 'rx')], ['Optical TX', this.optical(s, 'tx')],
         ['Uptime', s.uptime ? fmtUptime(s.uptime) : null], ['Periodic Inform', s.periodic_interval ? s.periodic_interval + ' dtk' : null],
         ['Connection Request URL', d.connection_request_url], ['Event terakhir', d.last_events],
         ['Inform terakhir', d.last_inform_at ? fmtTs(d.last_inform_at) + ' (' + ago(d.last_inform_at) + ')' : null],

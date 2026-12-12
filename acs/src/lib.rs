@@ -9,6 +9,7 @@ pub mod models;
 pub mod provision;
 pub mod soap;
 pub mod state;
+pub mod optical;
 pub mod web;
 
 use std::{net::SocketAddr, time::Duration};

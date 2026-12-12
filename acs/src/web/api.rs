@@ -259,6 +259,13 @@ async fn get_device(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResul
         .fetch_optional(&st.db)
         .await?;
         if let Some(v) = v {
+            // Daya optik: sertakan juga hasil konversi ke dBm (nilai mentah tetap dikirim).
+            if key == "rx_power" || key == "tx_power" {
+                if let Some((dbm, basis)) = crate::optical::to_dbm(&v) {
+                    summary.insert(format!("{}_dbm", &key[..2]), json!(dbm));
+                    summary.insert(format!("{}_unit", &key[..2]), json!(basis.label()));
+                }
+            }
             summary.insert(key.into(), json!(v));
         }
     }

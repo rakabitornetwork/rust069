@@ -126,6 +126,25 @@ async fn devices_stats_and_quick_actions() {
     let (_, v) = api(&app, &cookie, "GET", "/api/devices?status=offline", None).await;
     assert_eq!(v["total"], 0);
 
+    // Daya optik: nilai mentah 0,1 µW dikonversi ke dBm di ringkasan perangkat
+    let opt = |n: &str, v: &str| acs::models::ParamValue { name: n.into(), value: v.into(), value_type: "xsd:unsignedInt".into() };
+    acs::db::upsert_parameters(
+        &st.db,
+        igd,
+        &[
+            opt("InternetGatewayDevice.WANDevice.1.X_CU_WANEPONInterfaceConfig.OpticalTransceiver.RXPower", "33"),
+            opt("InternetGatewayDevice.WANDevice.1.X_CU_WANEPONInterfaceConfig.OpticalTransceiver.TXPower", "15665"),
+        ],
+    )
+    .await
+    .unwrap();
+    let (s, v) = api(&app, &cookie, "GET", &format!("/api/devices/{igd}"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["summary"]["rx_power"], "33");
+    assert_eq!(v["summary"]["rx_dbm"], -24.81);
+    assert_eq!(v["summary"]["rx_unit"], "0,1 µW");
+    assert!((v["summary"]["tx_dbm"].as_f64().unwrap() - 1.95).abs() < 0.01);
+
     // Wi-Fi TR-098: path PreSharedKey yang ada di perangkat dipakai
     acs::db::upsert_parameters(
         &st.db,
