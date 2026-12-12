@@ -42,11 +42,13 @@ fi
 
 [[ "$(uname -m)" == "x86_64" ]] || FORCE_BUILD=1
 
-rand() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "${1:-20}"; }
+# Catatan: hindari `cmd | head` di bawah `set -o pipefail` (SIGPIPE membuat pipeline dianggap gagal).
+rand() { local s; s=$(head -c 64 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9'); echo "${s:0:${1:-20}}"; }
 
 glibc_ok() {
-  local v; v=$(ldd --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+$' || echo 0.0)
-  [[ "$(printf '%s\n2.34\n' "$v" | sort -V | head -1)" == "2.34" ]]
+  local v; v=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}') || true
+  [[ -n "$v" ]] || v=0.0
+  [[ "$(printf '%s\n2.34\n' "$v" | sort -V | sed -n 1p)" == "2.34" ]]
 }
 
 # ----------------------------------------------------------------- 1. user & folder
@@ -114,7 +116,7 @@ c_ok "Service systemd aktif & otomatis jalan saat boot"
 # ----------------------------------------------------------------- 5. firewall (ufw)
 get() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
 CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT)
-if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >/dev/null; then
   ufw allow "${CWMP_PORT:-7547}/tcp" comment 'ACS CWMP' >/dev/null
   c_ok "ufw: port ${CWMP_PORT:-7547}/tcp (CWMP) dibuka"
   if [[ -n "${ADMIN_ALLOW_IP:-}" ]]; then
