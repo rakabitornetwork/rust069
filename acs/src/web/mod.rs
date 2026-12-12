@@ -9,7 +9,7 @@ use std::{net::SocketAddr, time::Instant};
 
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, Form, Path, Request, State},
-    http::{header, HeaderValue, Method, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
@@ -246,13 +246,33 @@ async fn page_login(State(st): State<AppState>, jar: CookieJar) -> Response {
 
 const MAX_LOGIN_FAILURES: u32 = 5;
 
+/// IP klien untuk pembatas login & log. Header proxy hanya dipercaya bila koneksi datang
+/// dari localhost (reverse proxy di server yang sama, mis. Apache/Nginx): urutan
+/// `CF-Connecting-IP` (Cloudflare) → `X-Real-IP` → entri TERAKHIR `X-Forwarded-For`
+/// (ditambahkan oleh proxy kita sendiri, jadi tidak bisa dipalsukan klien).
+/// Koneksi langsung dari luar selalu memakai IP socket.
+pub fn client_ip(peer: SocketAddr, headers: &HeaderMap) -> std::net::IpAddr {
+    let peer_ip = peer.ip();
+    if !peer_ip.is_loopback() {
+        return peer_ip;
+    }
+    let parse = |v: &str| v.trim().parse::<std::net::IpAddr>().ok();
+    let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    header("cf-connecting-ip")
+        .and_then(parse)
+        .or_else(|| header("x-real-ip").and_then(parse))
+        .or_else(|| header("x-forwarded-for").and_then(|v| v.rsplit(',').next()).and_then(parse))
+        .unwrap_or(peer_ip)
+}
+
 async fn login(
     State(st): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     jar: CookieJar,
     Form(f): Form<LoginForm>,
 ) -> Response {
-    let ip = addr.ip().to_string();
+    let ip = client_ip(addr, &headers).to_string();
     let blocked = st
         .login_limiter
         .lock()
@@ -311,4 +331,34 @@ async fn logout(State(st): State<AppState>, jar: CookieJar) -> Response {
         HeaderValue::from_static("acs_admin=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
     );
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::client_ip;
+    use axum::http::HeaderMap;
+
+    fn h(pairs: &[(&'static str, &str)]) -> HeaderMap {
+        let mut m = HeaderMap::new();
+        for (k, v) in pairs {
+            m.insert(*k, v.parse().unwrap());
+        }
+        m
+    }
+
+    #[test]
+    fn client_ip_behind_local_proxy() {
+        let local = "127.0.0.1:5000".parse().unwrap();
+        let ext = "203.0.113.9:5000".parse().unwrap();
+        // Koneksi langsung dari luar: header diabaikan (tidak bisa dipalsukan).
+        assert_eq!(client_ip(ext, &h(&[("x-forwarded-for", "1.1.1.1")])).to_string(), "203.0.113.9");
+        // Lewat Cloudflare → Apache → ACS.
+        let cf = h(&[("cf-connecting-ip", "198.51.100.7"), ("x-forwarded-for", "6.6.6.6, 172.68.1.1")]);
+        assert_eq!(client_ip(local, &cf).to_string(), "198.51.100.7");
+        // Tanpa Cloudflare: hanya entri terakhir X-Forwarded-For (yang ditambahkan proxy kita).
+        assert_eq!(client_ip(local, &h(&[("x-forwarded-for", "6.6.6.6, 198.51.100.8")])).to_string(), "198.51.100.8");
+        assert_eq!(client_ip(local, &h(&[("x-forwarded-for", "6.6.6.6, sampah")])).to_string(), "127.0.0.1");
+        assert_eq!(client_ip(local, &h(&[("x-real-ip", "2001:db8::1")])).to_string(), "2001:db8::1");
+        assert_eq!(client_ip(local, &HeaderMap::new()).to_string(), "127.0.0.1");
+    }
 }

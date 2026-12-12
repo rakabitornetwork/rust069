@@ -29,7 +29,7 @@
 set -euo pipefail
 
 APP=acs
-APP_USER=acs
+APP_USER=""   # ditentukan di langkah 1: 'acs' bila itu akun sistem, selain itu 'acs-tr069'
 BIN_DIR=/opt/acs
 DATA_DIR=/var/lib/acs
 ENV_DIR=/etc/acs
@@ -280,7 +280,28 @@ c_ok "Port bebas: CWMP $CWMP_PORT, dashboard $ADMIN_PORT"
 
 # ----------------------------------------------------------------- 1. user & folder
 c_info "Menyiapkan user dan folder"
-id "$APP_USER" &>/dev/null || useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$APP_USER"
+# Akun sistem = UID < 1000 dan tanpa shell login. Akun biasa (mis. akun hosting Virtualmin
+# bernama 'acs') TIDAK dipakai, supaya pemiliknya tidak bisa membaca password & database ACS.
+is_system_user() {
+  local uid shell
+  IFS=: read -r _ _ uid _ _ _ shell < <(getent passwd "$1") || return 1
+  [[ "$uid" -lt 1000 && ( "$shell" == */nologin || "$shell" == */false ) ]]
+}
+for u in acs acs-tr069; do
+  if ! id "$u" &>/dev/null; then
+    useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin "$u"; APP_USER=$u; break
+  elif is_system_user "$u"; then
+    APP_USER=$u; break
+  else
+    c_warn "User '$u' sudah ada sebagai akun biasa ($(getent passwd "$u" | cut -d: -f5,6,7)) — tidak dipakai untuk ACS"
+  fi
+done
+[[ -n "$APP_USER" ]] || die "User 'acs' dan 'acs-tr069' sudah dipakai akun biasa. Buat user sistem secara manual."
+OLD_USER=$(systemctl show -p User --value acs.service 2>/dev/null || true)
+if [[ -n "$OLD_USER" && "$OLD_USER" != "$APP_USER" ]]; then
+  c_info "Service dipindah dari user '$OLD_USER' ke user sistem '$APP_USER'"
+  systemctl stop acs.service 2>/dev/null || true
+fi
 mkdir -p "$BIN_DIR" "$DATA_DIR/files" "$ENV_DIR"
 chown -R "$APP_USER:$APP_USER" "$DATA_DIR"
 chmod 750 "$DATA_DIR"
@@ -345,11 +366,12 @@ chmod 640 "$ENV_FILE"
 CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT); BIND_ADDR=$(get BIND_ADDR)
 
 # ----------------------------------------------------------------- 4. systemd
-install -m 0644 "$HERE/acs.service" "$UNIT"
+sed -e "s/^User=.*/User=$APP_USER/" -e "s/^Group=.*/Group=$APP_USER/" "$HERE/acs.service" > "$UNIT"
+chmod 0644 "$UNIT"
 systemctl daemon-reload
 systemctl enable --quiet acs.service
 systemctl start acs.service || { journalctl -u acs.service -n 30 --no-pager; die "Service gagal start — lihat log di atas"; }
-c_ok "Service systemd aktif & otomatis jalan saat boot"
+c_ok "Service systemd aktif & otomatis jalan saat boot (user: $APP_USER)"
 
 # ----------------------------------------------------------------- 5. firewall (ufw)
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >/dev/null; then

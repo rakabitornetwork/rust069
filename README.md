@@ -88,7 +88,7 @@ Installer akan meng-compile otomatis. Proses ini memasang Rust, butuh ±1 GB dis
 ### Yang dilakukan installer
 
 1. Mengecek bentrok port (lihat [GenieACS](#berdampingan-dengan-genieacs)).
-2. Membuat user sistem `acs` dan folder `/opt/acs`, `/var/lib/acs`, `/etc/acs`.
+2. Membuat user sistem `acs` dan folder `/opt/acs`, `/var/lib/acs`, `/etc/acs`. Kalau nama `acs` sudah dipakai akun biasa, misalnya akun hosting Virtualmin, installer memakai user sistem `acs-tr069`. Instalasi lama yang berjalan sebagai akun biasa otomatis dipindahkan.
 3. Memasang binary. Jika binary bawaan tidak cocok, misalnya glibc < 2.34 atau arsitektur bukan x86_64, installer otomatis build dari source.
 4. Membuat `/etc/acs/acs.env` dengan **password acak** dan mendeteksi IP publik secara otomatis.
 5. Memasang service systemd `acs`. Service otomatis jalan saat boot dan restart sendiri jika crash.
@@ -239,6 +239,21 @@ Port 8080 adalah HTTP polos. Pilih salah satu cara berikut:
 - atau akses lewat SSH tunnel: `ssh -L 8080:127.0.0.1:8080 root@<IP-VPS>`.
 
 > Jika `BIND_ADDR=127.0.0.1`, port CWMP juga hanya listen di localhost. Pakai cara ini hanya jika CWMP juga dilewatkan reverse proxy.
+
+### Dashboard lewat domain (Apache/Virtualmin + Cloudflare)
+
+Cloudflare hanya meneruskan port tertentu (80/443, 8080, 8443, …), jadi `https://domain:3000` tidak bisa dibuka lewat proxy Cloudflare. Teruskan domain ke port dashboard lewat Apache. Di Virtualmin: *Web Configuration → Edit Directives*, untuk VirtualHost :443 dan :80, tambahkan setelah `ProxyPass /.well-known !`:
+
+```apache
+ProxyPreserveHost On
+ProxyPass        / http://127.0.0.1:3000/
+ProxyPassReverse / http://127.0.0.1:3000/
+RequestHeader set X-Forwarded-Proto "https"
+```
+
+Lalu isi `ADMIN_COOKIE_SECURE=true` dan jalankan `systemctl reload apache2 && systemctl restart acs`. Batas percobaan login otomatis memakai IP asli pengunjung (`CF-Connecting-IP` / `X-Forwarded-For`), tapi hanya bila koneksi datang dari proxy di localhost.
+
+CWMP (7547) **tidak bisa** lewat proxy Cloudflare. Untuk ONT, pakai subdomain DNS-only (awan abu-abu) atau IP publik langsung.
 
 ---
 
