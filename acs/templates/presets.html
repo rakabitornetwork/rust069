@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Presets{% endblock %}
+{% block content %}
+{% raw %}
+<div x-data="presetsPage()" x-init="load()">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <div>
+      <h1 class="text-2xl font-semibold">Presets &amp; Auto-Provisioning</h1>
+      <p class="text-sm text-slate-500">Aturan otomatis yang dijalankan saat CPE mengirim event tertentu (mis. <span class="mono">0 BOOTSTRAP</span>), atau manual.</p>
+    </div>
+    <button class="btn-primary" @click="edit(null)"><i data-lucide="plus" class="w-4 h-4"></i>Preset baru</button>
+  </div>
+
+  <div class="grid gap-4">
+    <template x-for="p in items" :key="p.id">
+      <div class="card p-5">
+        <div class="flex flex-wrap justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 class="font-semibold" x-text="p.name"></h3>
+              <span class="badge" :class="p.is_active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'" x-text="p.is_active ? 'Aktif' : 'Nonaktif'"></span>
+            </div>
+            <p class="text-sm text-slate-500 mt-1" x-text="p.description"></p>
+            <div class="flex flex-wrap gap-2 mt-2 text-xs">
+              <span class="badge bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" x-text="'Trigger: ' + p.trigger_event"></span>
+              <span class="badge bg-slate-100 dark:bg-slate-800" x-text="'Model: ' + (p.match_product_class || 'semua')"></span>
+              <span class="badge bg-slate-100 dark:bg-slate-800" x-text="actionCount(p) + ' aksi'"></span>
+            </div>
+          </div>
+          <div class="flex gap-2 items-start">
+            <button class="btn" @click="run(p)"><i data-lucide="play" class="w-4 h-4"></i>Jalankan sekarang</button>
+            <button class="btn" @click="edit(p)"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</button>
+            <button class="btn text-rose-600" @click="remove(p)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+          </div>
+        </div>
+        <pre class="mono text-xs bg-slate-50 dark:bg-slate-950 rounded p-3 mt-3 overflow-x-auto" x-text="pretty(p.actions_json)"></pre>
+      </div>
+    </template>
+    <p x-show="!items.length" class="text-slate-500 text-sm">Belum ada preset.</p>
+  </div>
+
+  <!-- Modal editor -->
+  <div x-show="form" x-cloak class="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-4" @keydown.escape.window="form = null">
+    <div class="card w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6" @click.outside="form = null">
+      <h2 class="text-lg font-semibold mb-4" x-text="form && form.id ? 'Edit preset' : 'Preset baru'"></h2>
+      <template x-if="form">
+        <div class="grid md:grid-cols-2 gap-4">
+          <div><label class="lbl">Nama</label><input class="inp" x-model="form.name"></div>
+          <div><label class="lbl">Trigger event</label>
+            <select class="inp" x-model="form.trigger_event">
+              <template x-for="e in events" :key="e"><option :value="e" x-text="e" :selected="e === form.trigger_event"></option></template>
+            </select></div>
+          <div class="md:col-span-2"><label class="lbl">Deskripsi</label><input class="inp" x-model="form.description"></div>
+          <div><label class="lbl">Cocokkan ProductClass (kosong = semua; pisah koma; wildcard akhiran *)</label><input class="inp mono" x-model="form.match_product_class" placeholder="F660, HG8245*"></div>
+          <div class="flex items-end"><label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="form.is_active"> Aktif</label></div>
+          <div class="md:col-span-2">
+            <label class="lbl">Aksi (JSON array)</label>
+            <textarea class="inp mono h-64 text-xs" x-model="form.actions_json"></textarea>
+            <div class="text-xs text-slate-500 mt-2 space-y-1">
+              <p><span class="mono">{root}</span> otomatis diganti <span class="mono">InternetGatewayDevice</span> (TR-098) atau <span class="mono">Device</span> (TR-181). Aksi <span class="mono">set</span> berurutan digabung menjadi satu SetParameterValues.</p>
+              <p>Tipe aksi: <span class="mono">set</span> {name, value, value_type} · <span class="mono">get</span> {names} · <span class="mono">get_names</span> {path, next_level} · <span class="mono">refresh</span> · <span class="mono">reboot</span> · <span class="mono">factory_reset</span> · <span class="mono">download</span> {filename}</p>
+              <button class="text-indigo-600" @click="form.actions_json = sample">Isi contoh</button>
+            </div>
+          </div>
+        </div>
+      </template>
+      <div class="flex justify-end gap-2 mt-6">
+        <button class="btn" @click="form = null">Batal</button>
+        <button class="btn-primary" @click="save()"><i data-lucide="save" class="w-4 h-4"></i>Simpan</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endraw %}
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function presetsPage() {
+  return {
+    items: [], form: null,
+    events: ['0 BOOTSTRAP', '1 BOOT', '2 PERIODIC', '4 VALUE CHANGE', '6 CONNECTION REQUEST', '7 TRANSFER COMPLETE', 'M Reboot', '*', 'MANUAL'],
+    sample: JSON.stringify([
+      { type: 'set', name: '{root}.ManagementServer.PeriodicInformEnable', value: 'true', value_type: 'xsd:boolean' },
+      { type: 'set', name: '{root}.ManagementServer.PeriodicInformInterval', value: '300', value_type: 'xsd:unsignedInt' },
+      { type: 'set', name: '{root}.ManagementServer.ConnectionRequestUsername', value: 'acs-cr' },
+      { type: 'set', name: '{root}.ManagementServer.ConnectionRequestPassword', value: 'ganti-ini' },
+      { type: 'get', names: ['{root}.DeviceInfo.', '{root}.ManagementServer.'] },
+    ], null, 2),
+    async load() {
+      try { this.items = (await api('GET', '/api/presets')).items; this.$nextTick(icons); } catch (e) { toast(e.message, 'err'); }
+    },
+    actionCount(p) { try { return JSON.parse(p.actions_json).length; } catch (_) { return '?'; } },
+    pretty(s) { try { return JSON.stringify(JSON.parse(s), null, 2); } catch (_) { return s; } },
+    edit(p) {
+      this.form = p ? { ...p, actions_json: this.pretty(p.actions_json) }
+                    : { name: '', description: '', trigger_event: '0 BOOTSTRAP', match_product_class: '', actions_json: this.sample, is_active: true };
+      this.$nextTick(icons);
+    },
+    async save() {
+      try { JSON.parse(this.form.actions_json); } catch (e) { toast('JSON aksi tidak valid: ' + e.message, 'err'); return; }
+      const body = { ...this.form, is_active: !!this.form.is_active };
+      try {
+        if (this.form.id) await api('PUT', '/api/presets/' + this.form.id, body); else await api('POST', '/api/presets', body);
+        toast('Preset disimpan'); this.form = null; this.load();
+      } catch (e) { toast(e.message, 'err'); }
+    },
+    async remove(p) {
+      if (!confirm('Hapus preset "' + p.name + '"?')) return;
+      try { await api('DELETE', '/api/presets/' + p.id); this.load(); } catch (e) { toast(e.message, 'err'); }
+    },
+    async run(p) {
+      if (!confirm('Jalankan preset "' + p.name + '" ke semua perangkat yang cocok' + (p.match_product_class ? ' (' + p.match_product_class + ')' : '') + ' dan kirim Connection Request?')) return;
+      try {
+        const r = await api('POST', '/api/presets/' + p.id + '/run', { summon: true });
+        toast(r.devices + ' perangkat, ' + r.tasks + ' task diantrekan' + (r.errors.length ? ' · ' + r.errors.length + ' error' : ''), r.errors.length ? 'err' : 'ok');
+      } catch (e) { toast(e.message, 'err'); }
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

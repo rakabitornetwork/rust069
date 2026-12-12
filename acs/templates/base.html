@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ACS{% endblock %} · TR-069 ACS</title>
+  <script>
+    // Terapkan tema sebelum render agar tidak berkedip.
+    if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' }</script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+  <style type="text/tailwindcss">
+    .card { @apply bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl; }
+    .btn { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50; }
+    .btn-primary { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50; }
+    .btn-danger { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50; }
+    .inp { @apply w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500; }
+    .lbl { @apply block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1; }
+    .th { @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
+    .td { @apply px-3 py-2 align-top; }
+    .badge { @apply inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium; }
+  </style>
+  {% raw %}
+  <script>
+    // ---------- helper global untuk semua halaman ----------
+    async function api(method, url, body) {
+      const opt = { method, headers: { 'x-acs-csrf': '1' } };
+      if (body instanceof FormData) { opt.body = body; }
+      else if (body !== undefined) { opt.headers['content-type'] = 'application/json'; opt.body = JSON.stringify(body); }
+      const r = await fetch(url, opt);
+      if (r.status === 401) { location.href = '/login'; throw new Error('belum login'); }
+      let data = null;
+      try { data = await r.json(); } catch (_) {}
+      if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      return data;
+    }
+    function toast(msg, kind) {
+      window.dispatchEvent(new CustomEvent('toast', { detail: { msg, kind: kind || 'ok' } }));
+    }
+    function summonMsg(res) {
+      if (!res || !res.summon) return '';
+      return res.summon.ok ? ' · Connection Request terkirim' : ' · Connection Request gagal: ' + res.summon.message;
+    }
+    function parseTs(ts) { return ts ? new Date(ts.replace(' ', 'T') + 'Z') : null; }
+    function ago(ts) {
+      const d = parseTs(ts); if (!d) return '—';
+      const s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+      if (s < 60) return s + ' dtk lalu';
+      if (s < 3600) return Math.floor(s / 60) + ' mnt lalu';
+      if (s < 86400) return Math.floor(s / 3600) + ' jam lalu';
+      return Math.floor(s / 86400) + ' hari lalu';
+    }
+    function fmtTs(ts) { const d = parseTs(ts); return d ? d.toLocaleString() : '—'; }
+    function fmtBytes(n) {
+      if (n == null) return '—';
+      const u = ['B', 'KB', 'MB', 'GB']; let i = 0;
+      while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+      return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+    }
+    function fmtUptime(sec) {
+      sec = parseInt(sec, 10); if (isNaN(sec)) return '—';
+      const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+      return (d ? d + 'h ' : '') + h + 'j ' + m + 'm';
+    }
+    function statusBadge(s) {
+      return {
+        pending: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+        sent: 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300',
+        completed: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+        failed: 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300',
+      }[s] || 'bg-slate-100 text-slate-700';
+    }
+    function icons() { if (window.lucide) lucide.createIcons(); }
+    function toggleTheme() {
+      const dark = document.documentElement.classList.toggle('dark');
+      localStorage.theme = dark ? 'dark' : 'light';
+    }
+    document.addEventListener('alpine:initialized', () => setTimeout(icons, 0));
+  </script>
+  {% endraw %}
+</head>
+<body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-200 antialiased">
+<div class="min-h-full flex">
+  <!-- Sidebar -->
+  <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+    <div class="h-16 flex items-center gap-2 px-5 border-b border-slate-200 dark:border-slate-800">
+      <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="router" class="w-5 h-5"></i></div>
+      <div>
+        <div class="font-semibold leading-tight">TR-069 ACS</div>
+        <div class="text-xs text-slate-500">CWMP Server</div>
+      </div>
+    </div>
+    <nav class="flex-1 p-3 space-y-1 text-sm">
+      {% set items = [("dashboard", "/", "layout-dashboard", "Dashboard"), ("devices", "/devices", "hard-drive", "Perangkat"), ("presets", "/presets", "wand-sparkles", "Presets"), ("files", "/files", "file-box", "Firmware & File"), ("account", "/account", "shield-check", "Akun & Keamanan")] %}
+      {% for key, href, icon, label in items %}
+      <a href="{{ href }}" class="flex items-center gap-3 px-3 py-2 rounded-lg {% if active == key %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-medium{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800{% endif %}">
+        <i data-lucide="{{ icon }}" class="w-4 h-4"></i>{{ label }}
+      </a>
+      {% endfor %}
+    </nav>
+    <div class="p-3 border-t border-slate-200 dark:border-slate-800 text-sm">
+      <div class="flex items-center justify-between px-2 py-1">
+        <span class="flex items-center gap-2 text-slate-500"><i data-lucide="user" class="w-4 h-4"></i>{{ user }}</span>
+        <button onclick="toggleTheme()" class="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800" title="Ganti tema"><i data-lucide="sun-moon" class="w-4 h-4"></i></button>
+      </div>
+      <form method="post" action="/logout">
+        <button class="mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><i data-lucide="log-out" class="w-4 h-4"></i>Keluar</button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="flex-1 min-w-0 flex flex-col">
+    <!-- Topbar mobile -->
+    <header class="md:hidden h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <span class="font-semibold">TR-069 ACS</span>
+      <div class="flex gap-3 text-sm">
+        <a href="/">Dashboard</a><a href="/devices">Perangkat</a><a href="/presets">Presets</a><a href="/files">File</a><a href="/account">Akun</a>
+      </div>
+    </header>
+    <main class="flex-1 p-4 md:p-8 max-w-[1500px] w-full mx-auto">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+{% raw %}
+<!-- Toast -->
+<div x-data="{ items: [] }"
+     @toast.window="const t = { id: Date.now() + Math.random(), ...$event.detail }; items.push(t); setTimeout(() => items = items.filter(i => i.id !== t.id), 5000)"
+     class="fixed bottom-4 right-4 z-50 space-y-2 w-96 max-w-[calc(100vw-2rem)]">
+  <template x-for="t in items" :key="t.id">
+    <div x-transition class="px-4 py-3 rounded-lg shadow-lg text-sm text-white"
+         :class="t.kind === 'err' ? 'bg-rose-600' : 'bg-slate-900 dark:bg-indigo-600'" x-text="t.msg"></div>
+  </template>
+</div>
+{% endraw %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

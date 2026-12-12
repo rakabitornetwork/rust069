@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Firmware & File{% endblock %}
+{% block content %}
+{% raw %}
+<div x-data="filesPage()" x-init="load()">
+  <div class="mb-6">
+    <h1 class="text-2xl font-semibold">Firmware &amp; File Manager</h1>
+    <p class="text-sm text-slate-500">File dilayani ke CPE melalui port CWMP di <span class="mono" x-text="baseUrl"></span><span class="mono">&lt;nama-file&gt;</span>. Pastikan <span class="mono">ACS_PUBLIC_URL</span> bisa dijangkau CPE.</p>
+  </div>
+
+  <div class="card p-5 mb-6">
+    <h2 class="font-semibold mb-4">Unggah file</h2>
+    <div class="grid md:grid-cols-4 gap-4 items-end">
+      <div class="md:col-span-2"><label class="lbl">File (.bin / .img / .xml / .cfg)</label><input type="file" x-ref="file" class="inp" @change="picked = $refs.file.files[0]"></div>
+      <div><label class="lbl">Tipe file (TR-069)</label>
+        <select class="inp" x-model="fileType">
+          <option>1 Firmware Upgrade Image</option><option>3 Vendor Configuration File</option><option>2 Web Content</option><option>4 Tone File</option><option>5 Ringer File</option>
+        </select></div>
+      <div><label class="lbl">Product Class</label><input class="inp" x-model="productClass" placeholder="mis. F660"></div>
+      <div><label class="lbl">Versi</label><input class="inp" x-model="version" placeholder="mis. V6.0.10P2"></div>
+      <div class="md:col-span-3 flex items-center gap-4">
+        <button class="btn-primary" @click="upload()" :disabled="!picked || progress !== null"><i data-lucide="upload" class="w-4 h-4"></i>Unggah</button>
+        <div x-show="progress !== null" class="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden"><div class="h-full bg-indigo-600 transition-all" :style="'width:' + progress + '%'"></div></div>
+        <span x-show="progress !== null" class="text-sm text-slate-500" x-text="progress + '%'"></span>
+      </div>
+    </div>
+    <p class="text-xs text-slate-500 mt-3">Nama file disanitasi (hanya huruf, angka, <span class="mono">. - _</span>).</p>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/50"><tr><th class="th">Nama file</th><th class="th">Tipe</th><th class="th">Product Class</th><th class="th">Versi</th><th class="th">Ukuran</th><th class="th">Diunggah</th><th class="th"></th></tr></thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+          <template x-for="f in items" :key="f.id">
+            <tr>
+              <td class="td"><div class="mono font-medium" x-text="f.filename"></div><div class="mono text-xs text-slate-500 break-all" x-text="baseUrl + f.filename"></div></td>
+              <td class="td" x-text="f.file_type"></td>
+              <td class="td" x-text="f.product_class || '—'"></td>
+              <td class="td" x-text="f.version || '—'"></td>
+              <td class="td whitespace-nowrap" x-text="fmtBytes(f.file_size)"></td>
+              <td class="td text-slate-500 whitespace-nowrap" x-text="ago(f.uploaded_at)"></td>
+              <td class="td text-right whitespace-nowrap">
+                <button class="btn" @click="navigator.clipboard.writeText(baseUrl + f.filename); toast('URL disalin')"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                <button class="btn text-rose-600" @click="remove(f)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="!items.length"><td colspan="7" class="td text-center text-slate-500 py-8">Belum ada file.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endraw %}
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function filesPage() {
+  return {
+    items: [], baseUrl: '', picked: null, fileType: '1 Firmware Upgrade Image', productClass: '', version: '', progress: null,
+    async load() {
+      try { const r = await api('GET', '/api/files'); this.items = r.items; this.baseUrl = r.base_url; this.$nextTick(icons); }
+      catch (e) { toast(e.message, 'err'); }
+    },
+    upload() {
+      const fd = new FormData();
+      // Field teks dikirim sebelum file.
+      fd.append('file_type', this.fileType); fd.append('product_class', this.productClass); fd.append('version', this.version);
+      fd.append('file', this.picked);
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/files');
+      xhr.setRequestHeader('x-acs-csrf', '1');
+      this.progress = 0;
+      xhr.upload.onprogress = e => { if (e.lengthComputable) this.progress = Math.round(e.loaded / e.total * 100); };
+      xhr.onload = () => {
+        this.progress = null;
+        let data = {}; try { data = JSON.parse(xhr.responseText); } catch (_) {}
+        if (xhr.status === 200) { toast('File ' + data.filename + ' diunggah'); this.$refs.file.value = ''; this.picked = null; this.load(); }
+        else toast(data.error || ('Upload gagal: HTTP ' + xhr.status), 'err');
+      };
+      xhr.onerror = () => { this.progress = null; toast('Upload gagal (jaringan)', 'err'); };
+      xhr.send(fd);
+    },
+    async remove(f) {
+      if (!confirm('Hapus file ' + f.filename + '?')) return;
+      try { await api('DELETE', '/api/files/' + f.id); this.load(); } catch (e) { toast(e.message, 'err'); }
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

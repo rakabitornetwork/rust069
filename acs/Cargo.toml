@@ -1,0 +1,55 @@
+[package]
+name = "acs-tr069"
+version = "0.1.0"
+edition = "2021"
+description = "Lightweight TR-069 / CWMP Auto Configuration Server with embedded admin dashboard"
+license = "MIT"
+
+[lib]
+name = "acs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "acs-tr069"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "signal", "time", "sync", "io-util"] }
+axum = { version = "0.8", features = ["multipart", "macros"] }
+axum-extra = { version = "0.10", features = ["cookie"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "derive", "macros"] }
+roxmltree = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+reqwest = { version = "0.12", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+minijinja = "2"
+md-5 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+hex = "0.4"
+subtle = "2"
+tokio-util = { version = "0.7", features = ["io"] }
+anyhow = "1"
+url = "2"
+argon2 = "0.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Hemat disk (kuota hosting terbatas): tanpa debuginfo & tanpa cache inkremental.
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.dev.package."*"]
+debug = 0

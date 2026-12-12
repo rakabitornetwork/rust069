@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+{% raw %}
+<div x-data="dashboard()" x-init="load(); setInterval(() => load(), 15000)">
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-semibold">Dashboard</h1>
+      <p class="text-sm text-slate-500">Ringkasan perangkat CPE & antrean task. Online = Inform dalam <span x-text="Math.round((s.online_threshold_secs||600)/60)"></span> menit terakhir.</p>
+    </div>
+    <button class="btn" @click="load()"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Muat ulang</button>
+  </div>
+
+  <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <template x-for="c in cards()" :key="c.label">
+      <a :href="c.href" class="card p-4 hover:ring-2 hover:ring-indigo-500/30 transition">
+        <div class="text-xs font-medium uppercase tracking-wide text-slate-500" x-text="c.label"></div>
+        <div class="mt-1 text-3xl font-semibold" :class="c.color" x-text="c.value"></div>
+        <div class="text-xs text-slate-500 mt-1" x-text="c.sub"></div>
+      </a>
+    </template>
+  </div>
+
+  <div class="grid lg:grid-cols-3 gap-6">
+    <div class="card p-5">
+      <h2 class="font-semibold mb-4">Perangkat per model (ProductClass)</h2>
+      <div class="space-y-3">
+        <template x-for="m in (s.by_model || [])" :key="m.product_class">
+          <a :href="'/devices?model=' + encodeURIComponent(m.product_class)" class="block">
+            <div class="flex justify-between text-sm mb-1">
+              <span><span class="font-medium" x-text="m.product_class || '(kosong)'"></span> <span class="text-slate-500" x-text="m.manufacturer"></span></span>
+              <span class="text-slate-500"><span class="text-emerald-600" x-text="m.online"></span> / <span x-text="m.total"></span></span>
+            </div>
+            <div class="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex">
+              <div class="bg-emerald-500" :style="'width:' + (m.online / maxModel() * 100) + '%'"></div>
+              <div class="bg-slate-300 dark:bg-slate-600" :style="'width:' + ((m.total - m.online) / maxModel() * 100) + '%'"></div>
+            </div>
+          </a>
+        </template>
+        <p x-show="!(s.by_model || []).length" class="text-sm text-slate-500">Belum ada perangkat. Arahkan URL ACS CPE ke <span class="mono">http://&lt;ip-server&gt;:7547/</span>.</p>
+      </div>
+    </div>
+
+    <div class="card lg:col-span-2 overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex justify-between">
+        <h2 class="font-semibold">Inform terbaru</h2>
+        <a href="/devices" class="text-sm text-indigo-600">Semua perangkat →</a>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/50"><tr><th class="th">Status</th><th class="th">Serial</th><th class="th">Model</th><th class="th">IP</th><th class="th">Event</th><th class="th">Inform</th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            <template x-for="d in (s.recent_devices || [])" :key="d.id">
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer" @click="location.href='/devices/' + d.id">
+                <td class="td"><span class="inline-block w-2.5 h-2.5 rounded-full" :class="d.online ? 'bg-emerald-500' : 'bg-slate-400'"></span></td>
+                <td class="td mono" x-text="d.serial_number"></td>
+                <td class="td" x-text="d.product_class"></td>
+                <td class="td mono" x-text="d.ip_address"></td>
+                <td class="td text-xs text-slate-500" x-text="d.last_events"></td>
+                <td class="td text-slate-500" x-text="ago(d.last_inform_at)"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card mt-6 overflow-hidden">
+    <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800"><h2 class="font-semibold">Task gagal terbaru</h2></div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/50"><tr><th class="th">#</th><th class="th">Perangkat</th><th class="th">RPC</th><th class="th">Fault</th><th class="th">Waktu</th></tr></thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+          <template x-for="t in (s.failed_tasks || [])" :key="t.id">
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer" @click="location.href='/devices/' + t.device_id + '#tasks'">
+              <td class="td text-slate-500" x-text="t.id"></td>
+              <td class="td mono" x-text="t.serial_number"></td>
+              <td class="td" x-text="t.rpc_method"></td>
+              <td class="td"><span class="badge bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 mr-2" x-text="t.fault_code"></span><span class="text-xs text-slate-500 whitespace-pre-line" x-text="t.fault_string"></span></td>
+              <td class="td text-slate-500" x-text="ago(t.created_at)"></td>
+            </tr>
+          </template>
+          <tr x-show="!(s.failed_tasks || []).length"><td colspan="5" class="td text-center text-slate-500 py-6">Tidak ada task gagal 🎉</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endraw %}
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function dashboard() {
+  return {
+    s: {},
+    async load() {
+      try { this.s = await api('GET', '/api/stats'); this.$nextTick(icons); }
+      catch (e) { toast(e.message, 'err'); }
+    },
+    maxModel() { return Math.max(1, ...(this.s.by_model || []).map(m => m.total)); },
+    cards() {
+      const d = this.s.devices || {}, t = this.s.tasks || {};
+      return [
+        { label: 'Total perangkat', value: d.total ?? '–', sub: 'terdaftar', href: '/devices', color: '' },
+        { label: 'Online', value: d.online ?? '–', sub: 'Inform baru-baru ini', href: '/devices?status=online', color: 'text-emerald-600' },
+        { label: 'Offline', value: d.offline ?? '–', sub: 'tidak Inform', href: '/devices?status=offline', color: 'text-slate-500' },
+        { label: 'Task pending', value: t.pending ?? '–', sub: (t.sent ?? 0) + ' sedang dikirim · ' + (this.s.active_sessions ?? 0) + ' sesi aktif', href: '/devices', color: 'text-amber-600' },
+        { label: 'Task gagal (24j)', value: t.failed_24h ?? '–', sub: (t.completed_24h ?? 0) + ' sukses (24j)', href: '#', color: 'text-rose-600' },
+      ];
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Perangkat{% endblock %}
+{% block content %}
+{% raw %}
+<div x-data="devicesPage()" x-init="init()">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <div>
+      <h1 class="text-2xl font-semibold">Perangkat</h1>
+      <p class="text-sm text-slate-500"><span x-text="total"></span> perangkat ditemukan</p>
+    </div>
+    <button class="btn" @click="load()"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Muat ulang</button>
+  </div>
+
+  <div class="card p-4 mb-4 grid sm:grid-cols-4 gap-3">
+    <div class="sm:col-span-2">
+      <label class="lbl">Cari (Serial, IP, model, vendor, firmware, tag)</label>
+      <input class="inp" x-model="q" @input.debounce.300ms="page = 1; load()" placeholder="mis. ZTEG, 100.64., F660">
+    </div>
+    <div>
+      <label class="lbl">Status</label>
+      <select class="inp" x-model="status" @change="page = 1; load()">
+        <option value="">Semua</option><option value="online">Online</option><option value="offline">Offline</option>
+      </select>
+    </div>
+    <div>
+      <label class="lbl">Model</label>
+      <select class="inp" x-model="model" @change="page = 1; load()">
+        <option value="">Semua model</option>
+        <template x-for="m in models" :key="m.product_class"><option :value="m.product_class" x-text="m.product_class + ' (' + m.total + ')'" :selected="m.product_class === model"></option></template>
+      </select>
+    </div>
+  </div>
+
+  <div class="card overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 dark:bg-slate-800/50">
+          <tr><th class="th"></th><th class="th">Serial Number</th><th class="th">Model</th><th class="th">IP</th><th class="th">Firmware</th><th class="th">Tag</th><th class="th">Inform terakhir</th><th class="th text-right">Aksi</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+          <template x-for="d in items" :key="d.id">
+            <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <td class="td"><span class="inline-block w-2.5 h-2.5 rounded-full mt-1.5" :class="d.online ? 'bg-emerald-500' : 'bg-slate-400'" :title="d.online ? 'Online' : 'Offline'"></span></td>
+              <td class="td"><a :href="'/devices/' + d.id" class="mono font-medium text-indigo-600 hover:underline" x-text="d.serial_number"></a><div class="text-xs text-slate-500" x-text="d.oui"></div></td>
+              <td class="td"><div x-text="d.product_class"></div><div class="text-xs text-slate-500" x-text="d.manufacturer"></div></td>
+              <td class="td mono" x-text="d.ip_address"></td>
+              <td class="td text-xs" x-text="d.software_version"></td>
+              <td class="td"><template x-for="t in tags(d)" :key="t"><span class="badge bg-slate-100 dark:bg-slate-800 mr-1" x-text="t"></span></template></td>
+              <td class="td text-slate-500" :title="fmtTs(d.last_inform_at)" x-text="ago(d.last_inform_at)"></td>
+              <td class="td text-right whitespace-nowrap">
+                <button class="btn" @click="summon(d)" :disabled="busy[d.id]" title="Connection Request"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
+                <button class="btn" @click="reboot(d)" :disabled="busy[d.id]" title="Reboot"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
+                <a class="btn" :href="'/devices/' + d.id"><i data-lucide="chevron-right" class="w-4 h-4"></i></a>
+              </td>
+            </tr>
+          </template>
+          <tr x-show="!items.length && !loading"><td colspan="8" class="td text-center text-slate-500 py-10">Tidak ada perangkat yang cocok.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="flex items-center justify-between px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-sm">
+      <span class="text-slate-500">Halaman <span x-text="page"></span> dari <span x-text="pages()"></span></span>
+      <div class="flex gap-2">
+        <button class="btn" :disabled="page <= 1" @click="page--; load()">Sebelumnya</button>
+        <button class="btn" :disabled="page >= pages()" @click="page++; load()">Berikutnya</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endraw %}
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function devicesPage() {
+  const p = new URLSearchParams(location.search);
+  return {
+    q: p.get('q') || '', status: p.get('status') || '', model: p.get('model') || '',
+    page: 1, perPage: 50, total: 0, items: [], models: [], busy: {}, loading: false,
+    async init() {
+      this.load();
+      try { this.models = (await api('GET', '/api/stats')).by_model; } catch (_) {}
+      setInterval(() => this.load(true), 30000);
+    },
+    pages() { return Math.max(1, Math.ceil(this.total / this.perPage)); },
+    tags(d) { try { return JSON.parse(d.tags || '[]'); } catch (_) { return []; } },
+    async load(quiet) {
+      this.loading = true;
+      const qs = new URLSearchParams({ q: this.q, status: this.status, model: this.model, page: this.page, per_page: this.perPage });
+      history.replaceState(null, '', '/devices?' + new URLSearchParams({ q: this.q, status: this.status, model: this.model }));
+      try {
+        const r = await api('GET', '/api/devices?' + qs);
+        this.items = r.items; this.total = r.total;
+        this.$nextTick(icons);
+      } catch (e) { if (!quiet) toast(e.message, 'err'); }
+      this.loading = false;
+    },
+    async summon(d) {
+      this.busy[d.id] = true;
+      try { const r = await api('POST', '/api/devices/' + d.id + '/summon'); toast(d.serial_number + ': ' + r.summon.message, r.ok ? 'ok' : 'err'); }
+      catch (e) { toast(e.message, 'err'); }
+      this.busy[d.id] = false;
+    },
+    async reboot(d) {
+      if (!confirm('Reboot ' + d.serial_number + '?')) return;
+      this.busy[d.id] = true;
+      try { const r = await api('POST', '/api/devices/' + d.id + '/reboot', { summon: true }); toast('Reboot diantrekan' + summonMsg(r)); }
+      catch (e) { toast(e.message, 'err'); }
+      this.busy[d.id] = false;
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

@@ -1,0 +1,3 @@
+# Folder ini berisi source code, .env dan database ACS: jangan pernah disajikan oleh web server.
+Require all denied
+Deny from all

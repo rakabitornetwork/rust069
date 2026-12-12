@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Akun & Keamanan{% endblock %}
+{% block content %}
+{% raw %}
+<div x-data="accountPage()" x-init="load()" class="max-w-xl">
+  <h1 class="text-2xl font-semibold">Akun &amp; Keamanan</h1>
+  <p class="text-sm text-slate-500 mb-6">Login sebagai <span class="font-medium" x-text="info.username"></span>.</p>
+
+  <div class="card p-5 mb-6 text-sm">
+    <div class="flex items-start gap-3">
+      <i data-lucide="info" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i>
+      <div x-show="info.password_source === 'env'">
+        Password admin saat ini berasal dari <span class="mono">ADMIN_PASS</span> di file <span class="mono">.env</span>.
+        Setelah diganti di sini, password baru disimpan (ter-hash Argon2) di database dan <span class="mono">ADMIN_PASS</span> tidak dipakai lagi.
+      </div>
+      <div x-show="info.password_source === 'database'" x-cloak>
+        Password admin diatur dari panel ini (terakhir diganti <span x-text="fmtTs(info.password_updated_at)"></span>).
+        <span class="mono">ADMIN_PASS</span> di <span class="mono">.env</span> sedang tidak dipakai.
+      </div>
+    </div>
+  </div>
+
+  <form class="card p-5 space-y-4" @submit.prevent="submit()">
+    <h2 class="font-semibold flex items-center gap-2"><i data-lucide="key-round" class="w-4 h-4"></i>Ganti password admin</h2>
+    <div><label class="lbl">Password saat ini</label><input class="inp" type="password" x-model="f.current_password" autocomplete="current-password" required></div>
+    <div><label class="lbl">Password baru (min. 10 karakter)</label><input class="inp" type="password" x-model="f.new_password" autocomplete="new-password" minlength="10" maxlength="128" required></div>
+    <div><label class="lbl">Ulangi password baru</label><input class="inp" type="password" x-model="f.confirm_password" autocomplete="new-password" required>
+      <p x-show="f.confirm_password && f.confirm_password !== f.new_password" class="text-xs text-rose-600 mt-1">Tidak sama dengan password baru.</p></div>
+    <p class="text-xs text-slate-500">Semua sesi login lain (browser/perangkat lain) akan dikeluarkan. Sesi ini tetap aktif.</p>
+    <button class="btn-primary" :disabled="busy || f.new_password.length < 10 || f.new_password !== f.confirm_password"><i data-lucide="save" class="w-4 h-4"></i>Simpan password</button>
+  </form>
+
+  <div class="card p-5 mt-6 text-sm">
+    <h2 class="font-semibold mb-2">Lupa password?</h2>
+    <p class="text-slate-500">Di server, jalankan dari folder ACS:</p>
+    <pre class="mono text-xs bg-slate-50 dark:bg-slate-950 rounded p-3 mt-2">./target/release/acs-tr069 --reset-admin-password
+systemctl --user restart acs</pre>
+    <p class="text-slate-500 mt-2">Login akan kembali memakai <span class="mono">ADMIN_PASS</span> dari <span class="mono">.env</span>.</p>
+  </div>
+</div>
+{% endraw %}
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function accountPage() {
+  return {
+    info: {}, busy: false, f: { current_password: '', new_password: '', confirm_password: '' },
+    async load() { try { this.info = await api('GET', '/api/account'); this.$nextTick(icons); } catch (e) { toast(e.message, 'err'); } },
+    async submit() {
+      this.busy = true;
+      try {
+        const r = await api('POST', '/api/account/password', this.f);
+        toast('Password admin diganti' + (r.other_sessions_ended ? ' · ' + r.other_sessions_ended + ' sesi lain dikeluarkan' : ''));
+        this.f = { current_password: '', new_password: '', confirm_password: '' };
+        this.load();
+      } catch (e) { toast(e.message, 'err'); }
+      this.busy = false;
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

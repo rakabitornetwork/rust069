@@ -1,0 +1,381 @@
+{% extends "base.html" %}
+{% block title %}{{ serial }}{% endblock %}
+{% block content %}
+<div x-data="devicePage({{ device_id }})" x-init="init()">
+{% raw %}
+  <!-- Header -->
+  <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+    <div>
+      <a href="/devices" class="text-sm text-slate-500 hover:text-indigo-600 flex items-center gap-1"><i data-lucide="arrow-left" class="w-4 h-4"></i>Perangkat</a>
+      <h1 class="text-2xl font-semibold mono mt-1 flex items-center gap-3">
+        <span x-text="d.serial_number"></span>
+        <span class="badge" :class="d.online ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'" x-text="d.online ? 'Online' : 'Offline'"></span>
+        <span x-show="info.in_session" class="badge bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Sesi CWMP aktif</span>
+      </h1>
+      <p class="text-sm text-slate-500"><span x-text="d.manufacturer"></span> · <span x-text="d.product_class"></span> · <span x-text="d.data_model_root === 'Device' ? 'TR-181 (Device.)' : 'TR-098 (InternetGatewayDevice.)'"></span></p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button class="btn" @click="summon()" :disabled="busy"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
+      <button class="btn" @click="action('refresh', 'Refresh parameter')" :disabled="busy"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Refresh Parameter</button>
+      <button class="btn" @click="confirm('Reboot perangkat ini?') && action('reboot', 'Reboot')" :disabled="busy"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
+      <button class="btn-danger" @click="confirm('FACTORY RESET perangkat ini? Semua konfigurasi CPE akan hilang!') && action('factory-reset', 'Factory reset')" :disabled="busy"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Factory Reset</button>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="border-b border-slate-200 dark:border-slate-800 mb-6 flex gap-1 overflow-x-auto">
+    <template x-for="t in tabs" :key="t.id">
+      <button @click="setTab(t.id)" class="px-4 py-2 text-sm font-medium border-b-2 -mb-px whitespace-nowrap flex items-center gap-2"
+              :class="tab === t.id ? 'border-indigo-600 text-indigo-600 dark:text-indigo-400' : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'">
+        <span x-text="t.label"></span>
+        <span x-show="t.id === 'tasks' && pendingCount()" class="badge bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" x-text="pendingCount()"></span>
+      </button>
+    </template>
+  </div>
+
+  <!-- ============ OVERVIEW ============ -->
+  <div x-show="tab === 'overview'" class="grid lg:grid-cols-3 gap-6">
+    <div class="card p-5 lg:col-span-1">
+      <h2 class="font-semibold mb-4">Informasi perangkat</h2>
+      <dl class="text-sm space-y-2">
+        <template x-for="row in infoRows()" :key="row[0]">
+          <div class="flex justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-2">
+            <dt class="text-slate-500 shrink-0" x-text="row[0]"></dt>
+            <dd class="mono text-right break-all" x-text="row[1] || '—'"></dd>
+          </div>
+        </template>
+      </dl>
+      <div class="mt-4">
+        <label class="lbl">Tag (pisahkan dengan koma)</label>
+        <div class="flex gap-2"><input class="inp" x-model="tagInput" placeholder="mis. pelanggan-vip, olt-1"><button class="btn" @click="saveTags()">Simpan</button></div>
+      </div>
+    </div>
+
+    <div class="lg:col-span-2 grid md:grid-cols-2 gap-6 content-start">
+      <!-- Wi-Fi -->
+      <div class="card p-5">
+        <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="wifi" class="w-4 h-4"></i>Wi-Fi</h3>
+        <div class="space-y-3">
+          <div><label class="lbl">Instance WLAN</label>
+            <select class="inp" x-model.number="wifi.index">
+              <template x-for="i in [1,2,3,4,5,6,7,8]" :key="i"><option :value="i" x-text="i + (i === 1 ? ' (umumnya 2.4 GHz)' : (i === 5 ? ' (umumnya 5 GHz di ZTE/Huawei)' : ''))"></option></template>
+            </select></div>
+          <div><label class="lbl">SSID baru</label><input class="inp" x-model="wifi.ssid" maxlength="32" :placeholder="info.summary?.ssid || 'SSID'"></div>
+          <div><label class="lbl">Password baru (8–63 karakter)</label><input class="inp" x-model="wifi.password" type="text" minlength="8" maxlength="63" placeholder="kosongkan jika tidak diubah"></div>
+          <button class="btn-primary" @click="submitWifi()" :disabled="busy || (!wifi.ssid && !wifi.password)"><i data-lucide="send" class="w-4 h-4"></i>Terapkan</button>
+        </div>
+      </div>
+      <!-- PPPoE -->
+      <div class="card p-5">
+        <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="globe" class="w-4 h-4"></i>PPPoE</h3>
+        <div class="space-y-3">
+          <div><label class="lbl">Username PPPoE</label><input class="inp" x-model="pppoe.username" autocomplete="off"></div>
+          <div><label class="lbl">Password PPPoE</label><input class="inp" x-model="pppoe.password" type="text" autocomplete="off"></div>
+          <p class="text-xs text-slate-500">Path WANPPPConnection / PPP.Interface dideteksi otomatis dari parameter yang sudah diketahui (lakukan Refresh Parameter dulu untuk akurasi).</p>
+          <button class="btn-primary" @click="submitPppoe()" :disabled="busy || (!pppoe.username && !pppoe.password)"><i data-lucide="send" class="w-4 h-4"></i>Terapkan</button>
+        </div>
+      </div>
+      <!-- Periodic inform -->
+      <div class="card p-5">
+        <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="timer" class="w-4 h-4"></i>Periodic Inform</h3>
+        <div class="space-y-3">
+          <div><label class="lbl">Interval (detik)</label><input class="inp" type="number" min="30" x-model.number="periodic" :placeholder="info.summary?.periodic_interval || '300'"></div>
+          <button class="btn-primary" @click="submitPeriodic()" :disabled="busy || !periodic"><i data-lucide="send" class="w-4 h-4"></i>Terapkan</button>
+        </div>
+      </div>
+      <!-- Connection request creds -->
+      <div class="card p-5">
+        <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="key-round" class="w-4 h-4"></i>Kredensial Connection Request</h3>
+        <div class="space-y-3">
+          <div><label class="lbl">Username</label><input class="inp" x-model="cr.username" autocomplete="off"></div>
+          <div><label class="lbl">Password <span x-show="info.has_cr_password" class="text-emerald-600">(tersimpan)</span></label><input class="inp" x-model="cr.password" type="password" autocomplete="new-password" placeholder="kosongkan jika tidak diubah"></div>
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="cr.push"> Juga set di CPE (ManagementServer.ConnectionRequestUsername/Password)</label>
+          <button class="btn-primary" @click="submitCr()" :disabled="busy"><i data-lucide="save" class="w-4 h-4"></i>Simpan</button>
+        </div>
+      </div>
+      <!-- Firmware -->
+      <div class="card p-5 md:col-span-2">
+        <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="hard-drive-download" class="w-4 h-4"></i>Download firmware / konfigurasi</h3>
+        <div class="flex flex-wrap gap-3 items-end">
+          <div class="flex-1 min-w-[16rem]"><label class="lbl">File</label>
+            <select class="inp" x-model.number="fileId">
+              <option value="">— pilih file —</option>
+              <template x-for="f in files" :key="f.id"><option :value="f.id" x-text="f.filename + ' · ' + f.file_type + (f.product_class ? ' · ' + f.product_class : '') + (f.version ? ' · v' + f.version : '')"></option></template>
+            </select></div>
+          <button class="btn-primary" @click="submitDownload()" :disabled="busy || !fileId"><i data-lucide="download" class="w-4 h-4"></i>Kirim ke CPE</button>
+        </div>
+        <p class="text-xs text-slate-500 mt-2">Kelola file di halaman <a href="/files" class="text-indigo-600">Firmware &amp; File</a>.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PARAMETERS ============ -->
+  <div x-show="tab === 'params'" x-cloak>
+    <div class="card p-4 mb-4 flex flex-wrap gap-3 items-end">
+      <div class="flex-1 min-w-[16rem]"><label class="lbl">Cari path / nilai (real-time)</label>
+        <input class="inp mono" x-model="pq" @input.debounce.250ms="loadParams()" placeholder="mis. WLANConfiguration, SSID, RXPower"></div>
+      <div class="flex gap-2">
+        <button class="btn" @click="loadParams()"><i data-lucide="search" class="w-4 h-4"></i>Cari</button>
+        <button class="btn" @click="getPrefix()" :disabled="!pq"><i data-lucide="download-cloud" class="w-4 h-4"></i>GPV path ini</button>
+        <button class="btn" @click="newParam()"><i data-lucide="plus" class="w-4 h-4"></i>Set manual</button>
+      </div>
+      <p class="w-full text-xs text-slate-500">Menampilkan <span x-text="params.length"></span> dari <span x-text="paramTotal"></span> parameter. Edit membuat task <span class="mono">SetParameterValues</span>, ikon refresh membuat <span class="mono">GetParameterValues</span>, lalu Connection Request otomatis dikirim.</p>
+    </div>
+    <div class="card overflow-hidden">
+      <div class="overflow-x-auto max-h-[70vh]">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800 sticky top-0"><tr><th class="th">Path</th><th class="th">Nilai</th><th class="th">Tipe</th><th class="th">Diperbarui</th><th class="th"></th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            <template x-for="p in params" :key="p.id">
+              <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                <td class="td mono text-xs break-all"><span x-text="p.path"></span> <span x-show="p.writable === 1" class="text-emerald-600" title="writable">✎</span></td>
+                <td class="td mono text-xs break-all max-w-md" x-text="p.value"></td>
+                <td class="td text-xs text-slate-500" x-text="p.value_type"></td>
+                <td class="td text-xs text-slate-500 whitespace-nowrap" x-text="ago(p.updated_at)"></td>
+                <td class="td whitespace-nowrap text-right">
+                  <button class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700" title="Edit nilai" @click="editParam(p)"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                  <button class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700" title="Refresh nilai" @click="refreshParam(p)"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+                </td>
+              </tr>
+            </template>
+            <tr x-show="!params.length"><td colspan="5" class="td text-center text-slate-500 py-8">Belum ada parameter. Klik <b>Refresh Parameter</b> untuk discovery penuh.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TASKS ============ -->
+  <div x-show="tab === 'tasks'" x-cloak class="space-y-6">
+    <div class="card overflow-hidden">
+      <div class="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center">
+        <h2 class="font-semibold">Antrean &amp; riwayat task</h2>
+        <button class="btn" @click="loadTasks()"><i data-lucide="refresh-cw" class="w-4 h-4"></i></button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/50"><tr><th class="th">#</th><th class="th">RPC</th><th class="th">Status</th><th class="th">Payload / Fault</th><th class="th">Dibuat</th><th class="th">Dieksekusi</th><th class="th"></th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            <template x-for="t in tasks" :key="t.id">
+              <tr class="align-top">
+                <td class="td text-slate-500" x-text="t.id"></td>
+                <td class="td font-medium" x-text="t.rpc_method"></td>
+                <td class="td"><span class="badge" :class="statusBadge(t.status)" x-text="t.status"></span></td>
+                <td class="td max-w-xl">
+                  <details><summary class="cursor-pointer text-xs text-slate-500 mono truncate" x-text="t.payload_json.slice(0, 90)"></summary>
+                    <pre class="mono text-xs bg-slate-50 dark:bg-slate-950 p-2 rounded mt-1 whitespace-pre-wrap break-all" x-text="pretty(t.payload_json)"></pre></details>
+                  <div x-show="t.fault_code" class="mt-1 text-xs text-rose-600 whitespace-pre-line"><b x-text="'Fault ' + t.fault_code + ': '"></b><span x-text="t.fault_string"></span></div>
+                </td>
+                <td class="td text-xs text-slate-500 whitespace-nowrap" :title="fmtTs(t.created_at)" x-text="ago(t.created_at)"></td>
+                <td class="td text-xs text-slate-500 whitespace-nowrap" :title="fmtTs(t.executed_at)" x-text="t.executed_at ? ago(t.executed_at) : '—'"></td>
+                <td class="td whitespace-nowrap text-right">
+                  <button x-show="t.status === 'failed' || t.status === 'completed'" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700" title="Ulangi" @click="retryTask(t)"><i data-lucide="rotate-cw" class="w-4 h-4"></i></button>
+                  <button x-show="t.status !== 'sent'" class="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-rose-600" title="Hapus" @click="deleteTask(t)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                </td>
+              </tr>
+            </template>
+            <tr x-show="!tasks.length"><td colspan="7" class="td text-center text-slate-500 py-8">Belum ada task.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card p-5">
+      <h3 class="font-semibold mb-3">Task RPC kustom</h3>
+      <div class="grid md:grid-cols-4 gap-3">
+        <div><label class="lbl">Metode</label>
+          <select class="inp" x-model="custom.method" @change="custom.payload = examples[custom.method]">
+            <template x-for="m in Object.keys(examples)" :key="m"><option :value="m" x-text="m"></option></template>
+          </select>
+          <label class="flex items-center gap-2 text-sm mt-3"><input type="checkbox" x-model="custom.summon"> Summon setelah antre</label>
+        </div>
+        <div class="md:col-span-3"><label class="lbl">Payload JSON</label><textarea class="inp mono h-32" x-model="custom.payload"></textarea></div>
+      </div>
+      <button class="btn-primary mt-3" @click="submitCustom()" :disabled="busy"><i data-lucide="plus" class="w-4 h-4"></i>Antrekan</button>
+    </div>
+  </div>
+
+  <!-- ============ XML INSPECTOR ============ -->
+  <div x-show="tab === 'xml'" x-cloak class="grid lg:grid-cols-5 gap-4">
+    <div class="card lg:col-span-2 overflow-hidden flex flex-col max-h-[75vh]">
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h2 class="font-semibold">Paket SOAP</h2>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="live"> Live (3 dtk)</label>
+      </div>
+      <div class="overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+        <template x-for="l in logs" :key="l.id">
+          <button @click="openLog(l)" class="w-full text-left px-4 py-2 text-sm flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40" :class="sel && sel.id === l.id ? 'bg-indigo-50 dark:bg-indigo-500/10' : ''">
+            <span class="badge w-12 justify-center" :class="l.direction === 'IN' ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' : 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'" x-text="l.direction === 'IN' ? 'CPE→' : '←ACS'"></span>
+            <span class="flex-1 font-medium truncate" x-text="l.rpc_name"></span>
+            <span class="text-xs text-slate-500" x-text="fmtBytes(l.size)"></span>
+            <span class="text-xs text-slate-500 w-20 text-right" x-text="ago(l.created_at)"></span>
+          </button>
+        </template>
+        <p x-show="!logs.length" class="p-6 text-center text-sm text-slate-500">Belum ada log.</p>
+      </div>
+    </div>
+    <div class="card lg:col-span-3 overflow-hidden flex flex-col max-h-[75vh]">
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h2 class="font-semibold"><span x-text="sel ? (sel.direction + ' · ' + sel.rpc_name) : 'Pilih paket'"></span></h2>
+        <div class="flex items-center gap-3">
+          <span class="text-xs text-slate-500" x-text="sel ? fmtTs(sel.created_at) : ''"></span>
+          <button x-show="sel" class="btn" @click="navigator.clipboard.writeText(sel.raw_xml); toast('XML disalin')"><i data-lucide="copy" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <pre class="flex-1 overflow-auto p-4 mono text-xs whitespace-pre-wrap break-all bg-slate-50 dark:bg-slate-950" x-text="sel ? (formatXml(sel.raw_xml) || '(body kosong)') : ''"></pre>
+    </div>
+  </div>
+{% endraw %}
+</div>
+{% endblock %}
+{% block scripts %}
+{% raw %}
+<script>
+function devicePage(id) {
+  const base = '/api/devices/' + id;
+  return {
+    id, d: {}, info: {}, tab: 'overview', busy: false,
+    tabs: [{ id: 'overview', label: 'Ringkasan & Quick Actions' }, { id: 'params', label: 'Parameter' }, { id: 'tasks', label: 'Task Queue' }, { id: 'xml', label: 'XML Inspector' }],
+    tagInput: '', wifi: { index: 1, ssid: '', password: '' }, pppoe: { username: '', password: '' }, periodic: null,
+    cr: { username: '', password: '', push: false }, files: [], fileId: '',
+    params: [], paramTotal: 0, pq: '', tasks: [], logs: [], sel: null, live: false,
+    custom: { method: 'GetParameterValues', payload: '', summon: true },
+    examples: {
+      GetParameterValues: '{\n  "names": ["{root}.DeviceInfo."]\n}',
+      SetParameterValues: '{\n  "values": [\n    {"name": "{root}.ManagementServer.PeriodicInformInterval", "value": "300", "value_type": "xsd:unsignedInt"}\n  ]\n}',
+      GetParameterNames: '{\n  "path": "{root}.",\n  "next_level": true\n}',
+      Reboot: '{}',
+      FactoryReset: '{}',
+      Download: '{\n  "file_type": "1 Firmware Upgrade Image",\n  "url": "http://acs.example.com:7547/files/firmware.bin",\n  "file_size": 0\n}',
+    },
+    async init() {
+      this.custom.payload = this.examples.GetParameterValues;
+      const h = location.hash.replace('#', '');
+      if (this.tabs.some(t => t.id === h)) this.tab = h;
+      await this.loadDevice();
+      this.loadTasks(); this.loadParams(); this.loadLogs();
+      api('GET', '/api/files').then(r => this.files = r.items).catch(() => {});
+      setInterval(() => { this.loadDevice(true); this.loadTasks(true); }, 10000);
+      setInterval(() => { if (this.live && this.tab === 'xml') this.loadLogs(true); }, 3000);
+    },
+    setTab(t) { this.tab = t; history.replaceState(null, '', '#' + t); this.$nextTick(icons); if (t === 'xml') this.loadLogs(); if (t === 'params') this.loadParams(); },
+    async loadDevice(quiet) {
+      try {
+        this.info = await api('GET', base); this.d = this.info.device;
+        if (!quiet) {
+          this.tagInput = JSON.parse(this.d.tags || '[]').join(', ');
+          this.cr.username = this.d.connection_request_username || '';
+        }
+        this.$nextTick(icons);
+      } catch (e) { if (!quiet) toast(e.message, 'err'); }
+    },
+    infoRows() {
+      const d = this.d, s = this.info.summary || {};
+      return [
+        ['Serial Number', d.serial_number], ['OUI', d.oui], ['Manufacturer', d.manufacturer], ['Product Class', d.product_class],
+        ['Model', s.model_name], ['Firmware', d.software_version], ['Hardware', d.hardware_version], ['IP WAN', d.ip_address],
+        ['MAC WAN', s.mac_address], ['SSID 1', s.ssid], ['Optical RX', s.rx_power], ['Optical TX', s.tx_power],
+        ['Uptime', s.uptime ? fmtUptime(s.uptime) : null], ['Periodic Inform', s.periodic_interval ? s.periodic_interval + ' dtk' : null],
+        ['Connection Request URL', d.connection_request_url], ['Event terakhir', d.last_events],
+        ['Inform terakhir', d.last_inform_at ? fmtTs(d.last_inform_at) + ' (' + ago(d.last_inform_at) + ')' : null],
+        ['Terdaftar', fmtTs(d.created_at)], ['Jumlah parameter', String(this.info.param_count ?? '')],
+      ];
+    },
+    pendingCount() { return this.tasks.filter(t => t.status === 'pending' || t.status === 'sent').length; },
+    async run(fn, okMsg) {
+      this.busy = true;
+      try { const r = await fn(); toast(okMsg + summonMsg(r), r && r.summon && !r.summon.ok ? 'err' : 'ok'); this.loadTasks(); }
+      catch (e) { toast(e.message, 'err'); }
+      this.busy = false;
+    },
+    action(path, label) { return this.run(() => api('POST', base + '/' + path, { summon: true }), label + ' diantrekan'); },
+    async summon() {
+      this.busy = true;
+      try { const r = await api('POST', base + '/summon'); toast(r.summon.message, r.ok ? 'ok' : 'err'); } catch (e) { toast(e.message, 'err'); }
+      this.busy = false;
+    },
+    submitWifi() { return this.run(() => api('POST', base + '/wifi', { ...this.wifi, summon: true }), 'Perubahan Wi-Fi diantrekan'); },
+    submitPppoe() { return this.run(() => api('POST', base + '/pppoe', { ...this.pppoe, summon: true }), 'Perubahan PPPoE diantrekan'); },
+    submitPeriodic() {
+      return this.run(() => api('POST', base + '/set', { summon: true, values: [
+        { name: '{root}.ManagementServer.PeriodicInformEnable', value: 'true', value_type: 'xsd:boolean' },
+        { name: '{root}.ManagementServer.PeriodicInformInterval', value: String(this.periodic), value_type: 'xsd:unsignedInt' }] }), 'Periodic Inform diantrekan');
+    },
+    async submitCr() {
+      const body = { connection_request_username: this.cr.username };
+      if (this.cr.password) body.connection_request_password = this.cr.password;
+      await this.run(async () => {
+        await api('PUT', base, body);
+        if (this.cr.push) {
+          const values = [{ name: '{root}.ManagementServer.ConnectionRequestUsername', value: this.cr.username }];
+          if (this.cr.password) values.push({ name: '{root}.ManagementServer.ConnectionRequestPassword', value: this.cr.password });
+          return api('POST', base + '/set', { values, summon: true });
+        }
+        return null;
+      }, 'Kredensial disimpan');
+      this.cr.password = ''; this.loadDevice();
+    },
+    submitDownload() { return this.run(() => api('POST', base + '/download', { file_id: this.fileId, summon: true }), 'Download diantrekan'); },
+    async saveTags() {
+      try { await api('PUT', base, { tags: this.tagInput }); toast('Tag disimpan'); this.loadDevice(); } catch (e) { toast(e.message, 'err'); }
+    },
+    async loadParams() {
+      try { const r = await api('GET', base + '/parameters?' + new URLSearchParams({ q: this.pq, limit: 2000 })); this.params = r.items; this.paramTotal = r.total; this.$nextTick(icons); }
+      catch (e) { toast(e.message, 'err'); }
+    },
+    editParam(p) {
+      const v = prompt('Nilai baru untuk\n' + p.path + '\n(tipe ' + p.value_type + ')', p.value);
+      if (v === null) return;
+      this.run(() => api('POST', base + '/set', { values: [{ name: p.path, value: v, value_type: p.value_type }], summon: true }), 'SetParameterValues diantrekan');
+    },
+    newParam() {
+      const name = prompt('Path parameter (boleh pakai {root}.)', this.pq || '{root}.'); if (!name) return;
+      const value = prompt('Nilai', ''); if (value === null) return;
+      const type = prompt('Tipe xsd (xsd:string, xsd:unsignedInt, xsd:boolean, xsd:int, xsd:dateTime)', 'xsd:string') || 'xsd:string';
+      this.run(() => api('POST', base + '/set', { values: [{ name, value, value_type: type }], summon: true }), 'SetParameterValues diantrekan');
+    },
+    refreshParam(p) { this.run(() => api('POST', base + '/get', { names: [p.path], summon: true }), 'GetParameterValues diantrekan'); },
+    getPrefix() { this.run(() => api('POST', base + '/get', { names: [this.pq], summon: true }), 'GetParameterValues "' + this.pq + '" diantrekan'); },
+    async loadTasks(quiet) {
+      try {
+        const before = this.pendingCount();
+        this.tasks = (await api('GET', base + '/tasks')).items;
+        if (before && !this.pendingCount() && this.tab === 'params') this.loadParams();
+        this.$nextTick(icons);
+      } catch (e) { if (!quiet) toast(e.message, 'err'); }
+    },
+    async retryTask(t) { try { await api('POST', '/api/tasks/' + t.id + '/retry'); toast('Task #' + t.id + ' diantrekan ulang'); this.loadTasks(); } catch (e) { toast(e.message, 'err'); } },
+    async deleteTask(t) { if (!confirm('Hapus task #' + t.id + '?')) return; try { await api('DELETE', '/api/tasks/' + t.id); this.loadTasks(); } catch (e) { toast(e.message, 'err'); } },
+    submitCustom() {
+      let payload;
+      try { payload = JSON.parse(this.custom.payload || '{}'); } catch (e) { toast('JSON tidak valid: ' + e.message, 'err'); return; }
+      payload = JSON.parse(JSON.stringify(payload).split('{root}').join(this.d.data_model_root));
+      this.run(() => api('POST', base + '/tasks', { rpc_method: this.custom.method, payload, summon: this.custom.summon }), this.custom.method + ' diantrekan');
+    },
+    async loadLogs(quiet) {
+      try { this.logs = (await api('GET', base + '/logs?limit=300')).items; } catch (e) { if (!quiet) toast(e.message, 'err'); }
+    },
+    async openLog(l) { try { this.sel = await api('GET', '/api/logs/' + l.id); } catch (e) { toast(e.message, 'err'); } },
+    pretty(s) { try { return JSON.stringify(JSON.parse(s), null, 2); } catch (_) { return s; } },
+    formatXml(xml) {
+      if (!xml || xml.length > 400000) return xml;
+      const tk = xml.replace(/>\s+</g, '><').split(/(<[^>]+>)/).filter(x => x.length);
+      const out = []; let pad = 0, i = 0;
+      const ind = () => '  '.repeat(pad);
+      while (i < tk.length) {
+        const t = tk[i], n1 = tk[i + 1], n2 = tk[i + 2];
+        if (t.startsWith('</')) { pad = Math.max(0, pad - 1); out.push(ind() + t); i++; }
+        else if (t.startsWith('<?') || t.startsWith('<!') || t.endsWith('/>')) { out.push(ind() + t); i++; }
+        else if (t.startsWith('<')) {
+          if (n1 !== undefined && !n1.startsWith('<') && n2 && n2.startsWith('</')) { out.push(ind() + t + n1 + n2); i += 3; }
+          else if (n1 && n1.startsWith('</')) { out.push(ind() + t + n1); i += 2; }
+          else { out.push(ind() + t); pad++; i++; }
+        } else { if (t.trim()) out.push(ind() + t.trim()); i++; }
+      }
+      return out.join('\n');
+    },
+  };
+}
+</script>
+{% endraw %}
+{% endblock %}

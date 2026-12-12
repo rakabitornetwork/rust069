@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login · TR-069 ACS</title>
+  <script>
+    if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+    }
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' }</script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+</head>
+<body class="h-full bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 flex items-center justify-center p-4">
+  <div class="w-full max-w-sm">
+    <div class="flex flex-col items-center mb-6">
+      <div class="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3"><i data-lucide="router" class="w-7 h-7"></i></div>
+      <h1 class="text-xl font-semibold">TR-069 ACS</h1>
+      <p class="text-sm text-slate-500">Masuk ke dashboard admin</p>
+    </div>
+    <form method="post" action="/login" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 shadow-sm">
+      {% if error %}
+      <div class="text-sm px-3 py-2 rounded-lg bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{{ error }}</div>
+      {% endif %}
+      <label class="block">
+        <span class="text-sm font-medium">Username</span>
+        <input name="username" autocomplete="username" required autofocus
+               class="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </label>
+      <label class="block">
+        <span class="text-sm font-medium">Password</span>
+        <input name="password" type="password" autocomplete="current-password" required
+               class="mt-1 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      </label>
+      <button class="w-full flex items-center justify-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2">
+        <i data-lucide="log-in" class="w-4 h-4"></i>Masuk
+      </button>
+    </form>
+  </div>
+  <script>lucide.createIcons();</script>
+</body>
+</html>
