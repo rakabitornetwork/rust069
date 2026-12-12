@@ -15,13 +15,19 @@ DEPLOY TR-069 ACS KE VPS
    Jika VPS sudah menjalankan GenieACS (port 7547, 7557, 7567, 3000), installer mendeteksi
    bentrok port dan menawarkan pilihan:
      1) ACS ini pakai port lain (mis. 7548) — GenieACS tetap jalan
-     2) Nonaktifkan layanan pemilik port (mis. genieacs-cwmp.service atau container Docker)
-        — CPE yang mengarah ke :7547 otomatis pindah ke ACS ini; UI GenieACS (3000) tetap jalan
-     3) Batal
+     2) Nonaktifkan layanan pemilik port saja (mis. genieacs-cwmp.service atau container Docker)
+     3) Hentikan SEMUA layanan GenieACS (cwmp, nbi, fs, ui) — MongoDB tidak disentuh
+     4) Batal
+
+   Ganti GenieACS sepenuhnya & pakai port 3000 untuk dashboard ACS ini:
+     sudo STOP_GENIEACS=1 ADMIN_PORT=3000 ./install.sh
+   (bisa juga dijalankan ulang di atas instalasi yang sudah ada; ADMIN_PORT ditulis ke acs.env)
+
    Tanpa tanya (mis. lewat script):
-     sudo ON_CONFLICT=port ./install.sh    # pilihan 1
-     sudo ON_CONFLICT=stop ./install.sh    # pilihan 2
-     sudo CWMP_PORT=7548 ./install.sh      # tentukan port sendiri
+     sudo ON_CONFLICT=port ./install.sh            # pilihan 1
+     sudo ON_CONFLICT=stop ./install.sh            # pilihan 2
+     sudo ON_CONFLICT=stop-genieacs ./install.sh   # pilihan 3 (= STOP_GENIEACS=1)
+     sudo CWMP_PORT=7548 ./install.sh              # tentukan port sendiri
    Layanan penting (docker, sshd, systemd-*) tidak pernah dimatikan installer.
    Layanan yang dinonaktifkan dicatat di /etc/acs/disabled-by-installer dan
    ditawarkan untuk diaktifkan kembali saat --uninstall.

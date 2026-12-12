@@ -12,12 +12,16 @@
 #     CWMP_PORT=7548                      Port CWMP (default 7547). Ganti jika 7547 dipakai ACS lain, mis. GenieACS
 #     ADMIN_PORT=8080                     Port dashboard (default 8080)
 #     FORCE_BUILD=1                       Selalu build dari source (abaikan binary bawaan)
-#     ON_CONFLICT=ask|port|stop|abort     Jika port sudah dipakai layanan lain (mis. GenieACS):
+#     ON_CONFLICT=ask|port|stop|stop-genieacs|abort
+#                                         Jika port sudah dipakai layanan lain (mis. GenieACS):
 #                                           ask   = tanya interaktif (default bila ada terminal)
 #                                           port  = ACS ini otomatis pakai port bebas berikutnya
-#                                           stop  = nonaktifkan layanan/container pemilik port
+#                                           stop  = nonaktifkan layanan/container pemilik port saja
+#                                           stop-genieacs = nonaktifkan SEMUA layanan GenieACS
 #                                           abort = berhenti dengan pesan (default tanpa terminal)
-#  CWMP_PORT/ADMIN_PORT hanya dipakai saat install pertama; setelah itu ubah di /etc/acs/acs.env.
+#     STOP_GENIEACS=1                     Nonaktifkan semua layanan GenieACS (cwmp, nbi, fs, ui)
+#                                         sebelum cek port, mis.:  sudo STOP_GENIEACS=1 ADMIN_PORT=3000 ./install.sh
+#  CWMP_PORT/ADMIN_PORT yang diberikan saat upgrade juga ditulis ke /etc/acs/acs.env.
 #
 #  Menjalankan ulang script = upgrade: binary & unit diperbarui, /etc/acs/acs.env dan data dipertahankan.
 #  Uninstall (data tetap disimpan):  sudo ./install.sh --uninstall
@@ -85,8 +89,9 @@ glibc_ok() {
 get() { { grep -E "^$1=" "$ENV_FILE" 2>/dev/null || true; } | tail -1 | cut -d= -f2-; }
 
 # ----------------------------------------------------------------- 0. cek port (sebelum memasang apa pun)
+# Port yang diminta lewat environment menang atas nilai di acs.env lama.
 if [[ -f "$ENV_FILE" ]]; then
-  CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT)
+  CWMP_PORT=${CWMP_PORT:-$(get CWMP_PORT)}; ADMIN_PORT=${ADMIN_PORT:-$(get ADMIN_PORT)}
 fi
 CWMP_PORT=${CWMP_PORT:-7547}; ADMIN_PORT=${ADMIN_PORT:-8080}
 [[ "$CWMP_PORT" =~ ^[0-9]+$ && "$ADMIN_PORT" =~ ^[0-9]+$ && "$CWMP_PORT" != "$ADMIN_PORT" ]] \
@@ -139,29 +144,62 @@ switch_port() {
   c_ok "$var dipindah ke $new"
 }
 
-record() { grep -qxF "$1" "$DISABLED_LIST" 2>/dev/null || echo "$1" >> "$DISABLED_LIST"; }
+record() { mkdir -p "$ENV_DIR"; grep -qxF "$1" "$DISABLED_LIST" 2>/dev/null || echo "$1" >> "$DISABLED_LIST"; }
+stop_unit() {
+  systemctl disable --now "$1"
+  record "systemd:$1"
+  c_ok "Service $1 dihentikan & dinonaktifkan dari boot"
+}
+stop_container() {
+  local policy; policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$1" 2>/dev/null) || true
+  docker update --restart=no "$1" >/dev/null
+  docker stop "$1" >/dev/null
+  record "docker:$1:${policy:-no}"
+  c_ok "Container Docker '$1' dihentikan & tidak auto-start lagi"
+}
+wait_port_free() {
+  for _ in $(seq 1 10); do [[ -z "$(port_owner "$1")" ]] && return 0; sleep 1; done
+  die "Port $1 masih dipakai oleh: $(port_owner "$1") — hentikan manual lalu jalankan ulang"
+}
 # Matikan pemilik port: unit systemd (disable --now) atau container Docker (stop + restart=no).
 stop_owner() {
   local port=$1 unit=$2 container=$3
-  mkdir -p "$ENV_DIR"
-  if [[ -n "$container" ]]; then
-    local policy; policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$container" 2>/dev/null) || true
-    docker update --restart=no "$container" >/dev/null
-    docker stop "$container" >/dev/null
-    record "docker:$container:${policy:-no}"
-    c_ok "Container Docker '$container' dihentikan & tidak auto-start lagi"
-  else
-    systemctl disable --now "$unit"
-    record "systemd:$unit"
-    c_ok "Service $unit dihentikan & dinonaktifkan dari boot"
+  if [[ -n "$container" ]]; then stop_container "$container"; else stop_unit "$unit"; fi
+  wait_port_free "$port"
+}
+
+# Layanan GenieACS yang aktif/enabled: unit systemd genieacs* dan container berimage genieacs.
+genieacs_units() {
+  local u
+  { systemctl list-units --type=service --all --no-legend --plain 'genieacs*' 2>/dev/null | awk '{print $1}'
+    systemctl list-unit-files --type=service --no-legend 'genieacs*' 2>/dev/null | awk '{print $1}'
+  } | sort -u | while read -r u; do
+    [[ "$u" == *.service ]] || continue
+    if systemctl is-active --quiet "$u" || systemctl is-enabled --quiet "$u" 2>/dev/null; then echo "$u"; fi
+  done
+}
+genieacs_containers() {
+  command -v docker >/dev/null || return 0
+  docker ps --format '{{.Names}}	{{.Image}}' 2>/dev/null | awk -F'\t' 'tolower($2) ~ /genieacs/ {print $1}'
+}
+genieacs_summary() { { genieacs_units; genieacs_containers; } | tr '\n' ' ' | sed 's/ $//'; }
+# Hentikan semua layanan GenieACS. $1=1 berarti tanpa konfirmasi.
+stop_genieacs() {
+  local units containers u
+  units=$(genieacs_units); containers=$(genieacs_containers)
+  if [[ -z "$units$containers" ]]; then c_info "Tidak ada layanan GenieACS yang aktif"; return 0; fi
+  c_info "Layanan GenieACS ditemukan: $(echo $units $containers)"
+  if [[ "${1:-0}" != 1 ]] && can_ask; then
+    [[ "$(ask "   Hentikan & nonaktifkan semuanya? [y/N]: " n)" =~ ^[yY] ]] || die "Dibatalkan"
   fi
-  for _ in $(seq 1 10); do [[ -z "$(port_owner "$port")" ]] && return 0; sleep 1; done
-  die "Port $port masih dipakai oleh: $(port_owner "$port") — hentikan manual lalu jalankan ulang"
+  for u in $units; do stop_unit "$u"; done
+  for u in $containers; do stop_container "$u"; done
+  c_info "MongoDB tidak disentuh (data GenieACS tetap utuh)"
 }
 
 # Selesaikan bentrok port. ON_CONFLICT = ask (default jika ada terminal) | port | stop | abort (default tanpa terminal).
 resolve_port() {
-  local var=$1 port=${!1} other=$2 owner pid unit="" container="" stoppable=0 what mode
+  local var=$1 port=${!1} other=$2 owner pid unit="" container="" stoppable=0 what mode genie=0
   owner=$(port_owner "$port")
   [[ -z "$owner" || "$owner" == "acs-tr069" ]] && return 0
 
@@ -174,6 +212,7 @@ resolve_port() {
     unit_protected "$unit" || { stoppable=1; what="service systemd $unit"; }
   fi
   local suggest; suggest=$(next_free_port $((port + 1)) "$other")
+  if [[ "$unit" == genieacs* ]] || { [[ -n "$container" ]] && genieacs_containers | grep -qxF "$container"; }; then genie=1; fi
 
   c_warn "Port $port ($var) sudah dipakai oleh proses '$owner'${unit:+ (unit: $unit)}${container:+ (container: $container)}"
   mode=${ON_CONFLICT:-}
@@ -185,10 +224,16 @@ resolve_port() {
       else
         echo "   2) (tidak tersedia: pemilik port tidak bisa dimatikan otomatis dengan aman)"
       fi
-      echo "   3) Batal"
-      case "$(ask "   Pilih [1/2/3] (default 1): " 1)" in
+      if [[ $genie == 1 ]]; then
+        echo "   3) Hentikan SEMUA layanan GenieACS ($(genieacs_summary))"
+      else
+        echo "   3) (tidak tersedia: pemilik port bukan GenieACS)"
+      fi
+      echo "   4) Batal"
+      case "$(ask "   Pilih [1/2/3/4] (default 1): " 1)" in
         1) mode=port ;;
         2) mode=stop ;;
+        3) mode=stop-genieacs ;;
         *) mode=abort ;;
       esac
     else
@@ -210,15 +255,27 @@ resolve_port() {
         [[ "$(ask "   Yakin menonaktifkan $what? [y/N]: " n)" =~ ^[yY] ]] || die "Dibatalkan"
       fi
       stop_owner "$port" "$unit" "$container" ;;
+    stop-genieacs)
+      [[ $genie == 1 ]] || die "Pemilik port $port ('$owner') bukan GenieACS. Pakai ON_CONFLICT=stop atau ON_CONFLICT=port"
+      stop_genieacs "$([[ -n "${ON_CONFLICT:-}" ]] && echo 1 || echo 0)"
+      wait_port_free "$port" ;;
     abort|*)
       die "Port $port ($var) bentrok dengan '$owner'. Jalankan ulang dengan salah satu:
    sudo ON_CONFLICT=port ./install.sh   # ACS ini pakai port lain (mis. $suggest)
-   sudo ON_CONFLICT=stop ./install.sh   # nonaktifkan ${what:-pemilik port} (jika aman)
-   sudo $var=<port> ./install.sh        # tentukan port sendiri (install pertama)" ;;
+   sudo ON_CONFLICT=stop ./install.sh   # nonaktifkan ${what:-pemilik port} (jika aman)$([[ $genie == 1 ]] && printf '\n   sudo STOP_GENIEACS=1 ./install.sh    # nonaktifkan semua layanan GenieACS')
+   sudo $var=<port> ./install.sh   # tentukan port sendiri" ;;
   esac
 }
+[[ "${STOP_GENIEACS:-0}" == 1 ]] && stop_genieacs 1
 resolve_port CWMP_PORT "$ADMIN_PORT"
 resolve_port ADMIN_PORT "$CWMP_PORT"
+# Upgrade: tulis port yang diminta (atau hasil pemindahan) ke acs.env lama.
+if [[ -f "$ENV_FILE" ]]; then
+  for v in CWMP_PORT ADMIN_PORT; do
+    old=$(get "$v")
+    if [[ -n "$old" && "$old" != "${!v}" ]]; then switch_port "$v" "$old" "${!v}"; fi
+  done
+fi
 c_ok "Port bebas: CWMP $CWMP_PORT, dashboard $ADMIN_PORT"
 
 # ----------------------------------------------------------------- 1. user & folder

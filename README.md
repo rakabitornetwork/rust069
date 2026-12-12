@@ -105,9 +105,10 @@ Semua opsi diberikan sebagai environment variable dan bersifat opsional:
 |---|---|---|
 | `ACS_PUBLIC_URL` | `http://203.0.113.10:7547` | URL CWMP yang dijangkau CPE (default: IP publik otomatis) |
 | `ADMIN_ALLOW_IP` | `203.0.113.5` | Dashboard hanya dibuka di firewall untuk IP ini |
-| `CWMP_PORT` | `7548` | Port CWMP (install pertama) |
-| `ADMIN_PORT` | `8081` | Port dashboard (install pertama) |
-| `ON_CONFLICT` | `ask` / `port` / `stop` / `abort` | Tindakan jika port sudah dipakai layanan lain |
+| `CWMP_PORT` | `7548` | Port CWMP (juga berlaku saat upgrade) |
+| `ADMIN_PORT` | `3000` | Port dashboard (juga berlaku saat upgrade) |
+| `ON_CONFLICT` | `ask` / `port` / `stop` / `stop-genieacs` / `abort` | Tindakan jika port sudah dipakai layanan lain |
+| `STOP_GENIEACS` | `1` | Hentikan & nonaktifkan semua layanan GenieACS sebelum instalasi |
 | `FORCE_BUILD` | `1` | Selalu build dari source |
 
 Contoh:
@@ -120,22 +121,32 @@ sudo ADMIN_ALLOW_IP=203.0.113.5 ./install.sh
 
 ## Berdampingan dengan GenieACS
 
-GenieACS memakai port **7547** (CWMP), 7557, 7567, dan 3000, sehingga port CWMP-nya bentrok. Installer mendeteksi ini dan menawarkan pilihan:
+GenieACS memakai port **7547** (CWMP), 7557, 7567, dan **3000** (UI), sehingga bisa bentrok dengan port CWMP maupun dashboard ACS ini. Installer mendeteksi ini dan menawarkan pilihan:
 
 ```
 ! Port 7547 (CWMP_PORT) sudah dipakai oleh proses 'node' (unit: genieacs-cwmp.service)
    1) Pakai port lain untuk ACS ini (saran: 7548) — layanan lain tetap jalan
    2) Nonaktifkan service systemd genieacs-cwmp.service — CPE yang mengarah ke port 7547 akan pindah ke ACS ini
-   3) Batal
+   3) Hentikan SEMUA layanan GenieACS (genieacs-cwmp.service genieacs-fs.service genieacs-nbi.service genieacs-ui.service)
+   4) Batal
 ```
 
 | Pilihan | Cocok untuk | Perintah tanpa tanya |
 |---|---|---|
 | 1. Port lain | Uji coba atau migrasi bertahap: kedua ACS berjalan, ONT dipindah satu per satu ke port baru | `sudo ON_CONFLICT=port ./install.sh` |
-| 2. Nonaktifkan GenieACS CWMP | Pindah total: ONT yang sudah mengarah ke `:7547` langsung ditangani ACS ini tanpa perlu diubah | `sudo ON_CONFLICT=stop ./install.sh` |
+| 2. Nonaktifkan pemilik port | Hanya mematikan layanan yang bentrok, misalnya `genieacs-cwmp`. ONT yang mengarah ke `:7547` langsung ditangani ACS ini | `sudo ON_CONFLICT=stop ./install.sh` |
+| 3. Hentikan semua GenieACS | Pindah total. GenieACS (cwmp, nbi, fs, ui) berhenti dan port 7547 serta 3000 bebas | `sudo STOP_GENIEACS=1 ./install.sh` |
+
+**Contoh: mengganti GenieACS sepenuhnya dan memakai port 3000 untuk dashboard ACS ini**
+
+```bash
+sudo STOP_GENIEACS=1 ADMIN_PORT=3000 ./install.sh
+```
+
+Perintah ini juga bisa dijalankan di atas instalasi ACS yang sudah ada. `ADMIN_PORT` baru akan ditulis ke `/etc/acs/acs.env`.
 
 Catatan:
-- Pilihan 2 hanya mematikan `genieacs-cwmp` (atau container Docker-nya). UI GenieACS di port 3000 tetap jalan.
+- Pilihan 2 hanya mematikan layanan yang memakai port tersebut (atau container Docker-nya). Pilihan 3 mematikan semua unit `genieacs-*` dan container berimage `genieacs`. MongoDB tidak disentuh, jadi data GenieACS tetap utuh.
 - Layanan penting seperti docker, sshd, dan systemd-* **tidak pernah** dimatikan oleh installer.
 - Layanan yang dimatikan dicatat di `/etc/acs/disabled-by-installer`. Saat `./install.sh --uninstall`, installer menawarkan untuk menyalakannya kembali.
 
