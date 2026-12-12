@@ -11,7 +11,7 @@
     <button class="btn-primary" @click="edit(null)"><i data-lucide="plus" class="w-4 h-4"></i>Preset baru</button>
   </div>
 
-  <div class="grid gap-4">
+  <div class="grid grid-cols-1 gap-4">
     <template x-for="p in items" :key="p.id">
       <div class="card p-5">
         <div class="flex flex-wrap justify-between gap-3">
@@ -27,7 +27,7 @@
               <span class="badge bg-slate-100 dark:bg-slate-800" x-text="actionCount(p) + ' aksi'"></span>
             </div>
           </div>
-          <div class="flex gap-2 items-start">
+          <div class="flex flex-wrap gap-2 items-start">
             <button class="btn" @click="run(p)"><i data-lucide="play" class="w-4 h-4"></i>Jalankan sekarang</button>
             <button class="btn" @click="edit(p)"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</button>
             <button class="btn text-rose-600" @click="remove(p)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
@@ -44,7 +44,7 @@
     <div class="card w-full max-w-3xl max-h-[92vh] overflow-y-auto p-6" @click.outside="form = null">
       <h2 class="text-lg font-semibold mb-4" x-text="form && form.id ? 'Edit preset' : 'Preset baru'"></h2>
       <template x-if="form">
-        <div class="grid md:grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><label class="lbl">Nama</label><input class="inp" x-model="form.name"></div>
           <div><label class="lbl">Trigger event</label>
             <select class="inp" x-model="form.trigger_event">

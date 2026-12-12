@@ -11,8 +11,8 @@
     <button class="btn" @click="load()"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Muat ulang</button>
   </div>
 
-  <div class="card p-4 mb-4 grid sm:grid-cols-4 gap-3">
-    <div class="sm:col-span-2">
+  <div class="card p-4 mb-4 grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div class="col-span-2">
       <label class="lbl">Cari (Serial, IP, model, vendor, firmware, tag)</label>
       <input class="inp" x-model="q" @input.debounce.300ms="page = 1; load()" placeholder="mis. ZTEG, 100.64., F660">
     </div>
@@ -32,7 +32,35 @@
   </div>
 
   <div class="card overflow-hidden">
-    <div class="overflow-x-auto">
+    <!-- HP: daftar kartu -->
+    <ul class="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+      <template x-for="d in items" :key="d.id">
+        <li class="p-4">
+          <div class="flex items-start gap-3">
+            <span class="inline-block w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" :class="d.online ? 'bg-emerald-500' : 'bg-slate-400'" :title="d.online ? 'Online' : 'Offline'"></span>
+            <div class="min-w-0 flex-1">
+              <a :href="'/devices/' + d.id" class="mono font-medium text-indigo-600 break-all" x-text="d.serial_number"></a>
+              <div class="text-sm" x-text="[d.manufacturer, d.product_class].filter(Boolean).join(' · ')"></div>
+              <div class="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-500">
+                <span class="mono" x-show="d.ip_address" x-text="d.ip_address"></span>
+                <span x-show="d.software_version" x-text="d.software_version"></span>
+                <span :title="fmtTs(d.last_inform_at)" x-text="ago(d.last_inform_at)"></span>
+              </div>
+              <div class="mt-1" x-show="tags(d).length"><template x-for="t in tags(d)" :key="t"><span class="badge bg-slate-100 dark:bg-slate-800 mr-1" x-text="t"></span></template></div>
+            </div>
+          </div>
+          <div class="mt-3 grid grid-cols-3 gap-2">
+            <button class="btn justify-center" @click="summon(d)" :disabled="!!busy[d.id]"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
+            <button class="btn justify-center" @click="reboot(d)" :disabled="!!busy[d.id]"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
+            <a class="btn justify-center" :href="'/devices/' + d.id">Detail<i data-lucide="chevron-right" class="w-4 h-4"></i></a>
+          </div>
+        </li>
+      </template>
+      <li x-show="!items.length && !loading" class="p-10 text-center text-sm text-slate-500">Tidak ada perangkat yang cocok.</li>
+    </ul>
+
+    <!-- Desktop/tablet: tabel -->
+    <div class="hidden md:block overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-slate-50 dark:bg-slate-800/50">
           <tr><th class="th"></th><th class="th">Serial Number</th><th class="th">Model</th><th class="th">IP</th><th class="th">Firmware</th><th class="th">Tag</th><th class="th">Inform terakhir</th><th class="th text-right">Aksi</th></tr>
@@ -48,8 +76,8 @@
               <td class="td"><template x-for="t in tags(d)" :key="t"><span class="badge bg-slate-100 dark:bg-slate-800 mr-1" x-text="t"></span></template></td>
               <td class="td text-slate-500" :title="fmtTs(d.last_inform_at)" x-text="ago(d.last_inform_at)"></td>
               <td class="td text-right whitespace-nowrap">
-                <button class="btn" @click="summon(d)" :disabled="busy[d.id]" title="Connection Request"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
-                <button class="btn" @click="reboot(d)" :disabled="busy[d.id]" title="Reboot"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
+                <button class="btn" @click="summon(d)" :disabled="!!busy[d.id]" title="Connection Request"><i data-lucide="radio-tower" class="w-4 h-4"></i><span class="hidden 2xl:inline">Summon</span></button>
+                <button class="btn" @click="reboot(d)" :disabled="!!busy[d.id]" title="Reboot"><i data-lucide="power" class="w-4 h-4"></i><span class="hidden 2xl:inline">Reboot</span></button>
                 <a class="btn" :href="'/devices/' + d.id"><i data-lucide="chevron-right" class="w-4 h-4"></i></a>
               </td>
             </tr>
@@ -58,7 +86,7 @@
         </tbody>
       </table>
     </div>
-    <div class="flex items-center justify-between px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-sm">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 text-sm">
       <span class="text-slate-500">Halaman <span x-text="page"></span> dari <span x-text="pages()"></span></span>
       <div class="flex gap-2">
         <button class="btn" :disabled="page <= 1" @click="page--; load()">Sebelumnya</button>

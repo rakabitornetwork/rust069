@@ -10,7 +10,7 @@
 
   <div class="card p-5 mb-6">
     <h2 class="font-semibold mb-4">Unggah file</h2>
-    <div class="grid md:grid-cols-4 gap-4 items-end">
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
       <div class="md:col-span-2"><label class="lbl">File (.bin / .img / .xml / .cfg)</label><input type="file" x-ref="file" class="inp" @change="picked = $refs.file.files[0]"></div>
       <div><label class="lbl">Tipe file (TR-069)</label>
         <select class="inp" x-model="fileType">

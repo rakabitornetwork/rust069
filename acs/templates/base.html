@@ -17,12 +17,27 @@
   <style>
     [x-cloak] { display: none !important; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    html { -webkit-text-size-adjust: 100%; }
+    body.nav-open { overflow: hidden; }
+    @media (prefers-reduced-motion: reduce) { #sidebar { transition: none; } }
+    .safe-b { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+    .safe-t { padding-top: env(safe-area-inset-top); }
+    /* HP: input 16px agar iOS tidak zoom otomatis; tombol & tautan menu lebih mudah disentuh */
+    @media (max-width: 767px) {
+      #sidebar { transform: translateX(-100%); }
+      #sidebar[data-open="true"] { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,.25); }
+      input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; }
+      .btn, .btn-primary, .btn-danger { min-height: 2.5rem; }
+      /* teks panjang tanpa spasi (path parameter, URL, serial) boleh terpotong, bukan melebarkan halaman */
+      main label, main p, main dd, main h1, main h2, main h3 { overflow-wrap: anywhere; }
+      main input[type=checkbox] { flex-shrink: 0; }
+    }
   </style>
   <style type="text/tailwindcss">
     .card { @apply bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl; }
-    .btn { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50; }
-    .btn-primary { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50; }
-    .btn-danger { @apply inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50; }
+    .btn { @apply inline-flex items-center whitespace-nowrap gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50; }
+    .btn-primary { @apply inline-flex items-center whitespace-nowrap gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50; }
+    .btn-danger { @apply inline-flex items-center whitespace-nowrap gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-50; }
     .inp { @apply w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500; }
     .lbl { @apply block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1; }
     .th { @apply px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
@@ -88,45 +103,54 @@
   </script>
   {% endraw %}
 </head>
-<body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-200 antialiased">
+<body class="h-full bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-200 antialiased"
+      x-data="{ nav: false }" x-effect="document.body.classList.toggle('nav-open', nav)"
+      @keydown.escape.window="nav = false" @resize.window="if (window.innerWidth >= 768) nav = false">
 <div class="min-h-full flex">
-  <!-- Sidebar -->
-  <aside class="hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-    <div class="h-16 flex items-center gap-2 px-5 border-b border-slate-200 dark:border-slate-800">
+  <!-- Overlay (HP) -->
+  <div x-cloak x-show="nav" x-transition.opacity @click="nav = false" class="fixed inset-0 z-40 bg-black/50 md:hidden" aria-hidden="true"></div>
+
+  <!-- Sidebar: statis di desktop, drawer geser di HP -->
+  <aside id="sidebar"
+         class="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] md:w-60 md:max-w-none md:sticky md:top-0 md:h-screen md:z-auto
+                flex flex-col shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900
+                transition-transform duration-200 ease-out"
+         :data-open="nav" aria-label="Menu utama">
+    <div class="h-16 shrink-0 flex items-center gap-2 px-5 border-b border-slate-200 dark:border-slate-800 safe-t">
       <div class="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="router" class="w-5 h-5"></i></div>
-      <div>
+      <div class="flex-1 min-w-0">
         <div class="font-semibold leading-tight">TR-069 ACS</div>
         <div class="text-xs text-slate-500">CWMP Server</div>
       </div>
+      <button type="button" class="md:hidden p-2 -mr-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" @click="nav = false" aria-label="Tutup menu"><i data-lucide="x" class="w-5 h-5"></i></button>
     </div>
-    <nav class="flex-1 p-3 space-y-1 text-sm">
+    <nav class="flex-1 overflow-y-auto p-3 space-y-1 text-sm">
       {% set items = [("dashboard", "/", "layout-dashboard", "Dashboard"), ("devices", "/devices", "hard-drive", "Perangkat"), ("presets", "/presets", "wand-sparkles", "Presets"), ("files", "/files", "file-box", "Firmware & File"), ("account", "/account", "shield-check", "Akun & Keamanan")] %}
       {% for key, href, icon, label in items %}
-      <a href="{{ href }}" class="flex items-center gap-3 px-3 py-2 rounded-lg {% if active == key %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-medium{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800{% endif %}">
+      <a href="{{ href }}" {% if active == key %}aria-current="page"{% endif %} class="flex items-center gap-3 px-3 py-3 md:py-2 rounded-lg {% if active == key %}bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 font-medium{% else %}text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800{% endif %}">
         <i data-lucide="{{ icon }}" class="w-4 h-4"></i>{{ label }}
       </a>
       {% endfor %}
     </nav>
-    <div class="p-3 border-t border-slate-200 dark:border-slate-800 text-sm">
+    <div class="shrink-0 p-3 border-t border-slate-200 dark:border-slate-800 text-sm safe-b">
       <div class="flex items-center justify-between px-2 py-1">
-        <span class="flex items-center gap-2 text-slate-500"><i data-lucide="user" class="w-4 h-4"></i>{{ user }}</span>
-        <button onclick="toggleTheme()" class="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800" title="Ganti tema"><i data-lucide="sun-moon" class="w-4 h-4"></i></button>
+        <span class="flex items-center gap-2 text-slate-500 min-w-0"><i data-lucide="user" class="w-4 h-4 shrink-0"></i><span class="truncate">{{ user }}</span></span>
+        <button type="button" onclick="toggleTheme()" class="p-2 md:p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800" title="Ganti tema" aria-label="Ganti tema"><i data-lucide="sun-moon" class="w-4 h-4"></i></button>
       </div>
       <form method="post" action="/logout">
-        <button class="mt-1 w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><i data-lucide="log-out" class="w-4 h-4"></i>Keluar</button>
+        <button class="mt-1 w-full flex items-center gap-2 px-2 py-2 md:py-1.5 rounded-md text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><i data-lucide="log-out" class="w-4 h-4"></i>Keluar</button>
       </form>
     </div>
   </aside>
 
   <div class="flex-1 min-w-0 flex flex-col">
-    <!-- Topbar mobile -->
-    <header class="md:hidden h-14 flex items-center justify-between px-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-      <span class="font-semibold">TR-069 ACS</span>
-      <div class="flex gap-3 text-sm">
-        <a href="/">Dashboard</a><a href="/devices">Perangkat</a><a href="/presets">Presets</a><a href="/files">File</a><a href="/account">Akun</a>
-      </div>
+    <!-- Topbar HP: tombol hamburger membuka sidebar -->
+    <header class="md:hidden sticky top-0 z-30 h-14 flex items-center gap-3 px-3 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur safe-t">
+      <button type="button" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800" @click="nav = true" aria-label="Buka menu" aria-controls="sidebar" :aria-expanded="nav"><i data-lucide="menu" class="w-6 h-6"></i></button>
+      <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0"><i data-lucide="router" class="w-4 h-4"></i></div>
+      <span class="font-semibold truncate">TR-069 ACS</span>
     </header>
-    <main class="flex-1 p-4 md:p-8 max-w-[1500px] w-full mx-auto">
+    <main class="flex-1 min-w-0 p-4 md:p-8 max-w-[1500px] w-full mx-auto">
       {% block content %}{% endblock %}
     </main>
   </div>
@@ -136,9 +160,9 @@
 <!-- Toast -->
 <div x-data="{ items: [] }"
      @toast.window="const t = { id: Date.now() + Math.random(), ...$event.detail }; items.push(t); setTimeout(() => items = items.filter(i => i.id !== t.id), 5000)"
-     class="fixed bottom-4 right-4 z-50 space-y-2 w-96 max-w-[calc(100vw-2rem)]">
+     class="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] space-y-2 sm:w-96 pointer-events-none">
   <template x-for="t in items" :key="t.id">
-    <div x-transition class="px-4 py-3 rounded-lg shadow-lg text-sm text-white"
+    <div x-transition class="pointer-events-auto px-4 py-3 rounded-lg shadow-lg text-sm text-white"
          :class="t.kind === 'err' ? 'bg-rose-600' : 'bg-slate-900 dark:bg-indigo-600'" x-text="t.msg"></div>
   </template>
 </div>

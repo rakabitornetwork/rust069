@@ -5,20 +5,20 @@
 {% raw %}
   <!-- Header -->
   <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
-    <div>
+    <div class="min-w-0 max-w-full">
       <a href="/devices" class="text-sm text-slate-500 hover:text-indigo-600 flex items-center gap-1"><i data-lucide="arrow-left" class="w-4 h-4"></i>Perangkat</a>
-      <h1 class="text-2xl font-semibold mono mt-1 flex items-center gap-3">
-        <span x-text="d.serial_number"></span>
+      <h1 class="text-xl sm:text-2xl font-semibold mono mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span class="break-all" x-text="d.serial_number"></span>
         <span class="badge" :class="d.online ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'" x-text="d.online ? 'Online' : 'Offline'"></span>
         <span x-show="info.in_session" class="badge bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Sesi CWMP aktif</span>
       </h1>
       <p class="text-sm text-slate-500"><span x-text="d.manufacturer"></span> · <span x-text="d.product_class"></span> · <span x-text="d.data_model_root === 'Device' ? 'TR-181 (Device.)' : 'TR-098 (InternetGatewayDevice.)'"></span></p>
     </div>
-    <div class="flex flex-wrap gap-2">
-      <button class="btn" @click="summon()" :disabled="busy"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
-      <button class="btn" @click="action('refresh', 'Refresh parameter')" :disabled="busy"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Refresh Parameter</button>
-      <button class="btn" @click="confirm('Reboot perangkat ini?') && action('reboot', 'Reboot')" :disabled="busy"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
-      <button class="btn-danger" @click="confirm('FACTORY RESET perangkat ini? Semua konfigurasi CPE akan hilang!') && action('factory-reset', 'Factory reset')" :disabled="busy"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Factory Reset</button>
+    <div class="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+      <button class="btn justify-center" @click="summon()" :disabled="busy"><i data-lucide="radio-tower" class="w-4 h-4"></i>Summon</button>
+      <button class="btn justify-center" @click="action('refresh', 'Refresh parameter')" :disabled="busy"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Refresh Parameter</button>
+      <button class="btn justify-center" @click="confirm('Reboot perangkat ini?') && action('reboot', 'Reboot')" :disabled="busy"><i data-lucide="power" class="w-4 h-4"></i>Reboot</button>
+      <button class="btn-danger justify-center" @click="confirm('FACTORY RESET perangkat ini? Semua konfigurasi CPE akan hilang!') && action('factory-reset', 'Factory reset')" :disabled="busy"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Factory Reset</button>
     </div>
   </div>
 
@@ -34,7 +34,7 @@
   </div>
 
   <!-- ============ OVERVIEW ============ -->
-  <div x-show="tab === 'overview'" class="grid lg:grid-cols-3 gap-6">
+  <div x-show="tab === 'overview'" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
     <div class="card p-5 lg:col-span-1">
       <h2 class="font-semibold mb-4">Informasi perangkat</h2>
       <dl class="text-sm space-y-2">
@@ -51,7 +51,7 @@
       </div>
     </div>
 
-    <div class="lg:col-span-2 grid md:grid-cols-2 gap-6 content-start">
+    <div class="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6 content-start">
       <!-- Wi-Fi -->
       <div class="card p-5">
         <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="wifi" class="w-4 h-4"></i>Wi-Fi</h3>
@@ -182,7 +182,7 @@
 
     <div class="card p-5">
       <h3 class="font-semibold mb-3">Task RPC kustom</h3>
-      <div class="grid md:grid-cols-4 gap-3">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div><label class="lbl">Metode</label>
           <select class="inp" x-model="custom.method" @change="custom.payload = examples[custom.method]">
             <template x-for="m in Object.keys(examples)" :key="m"><option :value="m" x-text="m"></option></template>
@@ -196,7 +196,7 @@
   </div>
 
   <!-- ============ XML INSPECTOR ============ -->
-  <div x-show="tab === 'xml'" x-cloak class="grid lg:grid-cols-5 gap-4">
+  <div x-show="tab === 'xml'" x-cloak class="grid grid-cols-1 lg:grid-cols-5 gap-4">
     <div class="card lg:col-span-2 overflow-hidden flex flex-col max-h-[75vh]">
       <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
         <h2 class="font-semibold">Paket SOAP</h2>
@@ -215,9 +215,9 @@
       </div>
     </div>
     <div class="card lg:col-span-3 overflow-hidden flex flex-col max-h-[75vh]">
-      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <h2 class="font-semibold"><span x-text="sel ? (sel.direction + ' · ' + sel.rpc_name) : 'Pilih paket'"></span></h2>
-        <div class="flex items-center gap-3">
+      <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+        <h2 class="font-semibold min-w-0 truncate"><span x-text="sel ? (sel.direction + ' · ' + sel.rpc_name) : 'Pilih paket'"></span></h2>
+        <div class="flex items-center gap-3 shrink-0">
           <span class="text-xs text-slate-500" x-text="sel ? fmtTs(sel.created_at) : ''"></span>
           <button x-show="sel" class="btn" @click="navigator.clipboard.writeText(sel.raw_xml); toast('XML disalin')"><i data-lucide="copy" class="w-4 h-4"></i></button>
         </div>
