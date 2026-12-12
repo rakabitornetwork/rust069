@@ -9,7 +9,10 @@
 #  Opsi (environment variable, semuanya opsional):
 #     ACS_PUBLIC_URL=http://1.2.3.4:7547   URL port CWMP yang dijangkau CPE (default: auto-deteksi IP publik)
 #     ADMIN_ALLOW_IP=203.0.113.5          Jika ufw aktif: buka port dashboard 8080 hanya untuk IP ini
+#     CWMP_PORT=7548                      Port CWMP (default 7547). Ganti jika 7547 dipakai ACS lain, mis. GenieACS
+#     ADMIN_PORT=8080                     Port dashboard (default 8080)
 #     FORCE_BUILD=1                       Selalu build dari source (abaikan binary bawaan)
+#  CWMP_PORT/ADMIN_PORT hanya dipakai saat install pertama; setelah itu ubah di /etc/acs/acs.env.
 #
 #  Menjalankan ulang script = upgrade: binary & unit diperbarui, /etc/acs/acs.env dan data dipertahankan.
 #  Uninstall (data tetap disimpan):  sudo ./install.sh --uninstall
@@ -56,6 +59,34 @@ glibc_ok() {
   [[ -n "$v" ]] || v=0.0
   [[ "$(printf '%s\n2.34\n' "$v" | sort -V | sed -n 1p)" == "2.34" ]]
 }
+
+get() { { grep -E "^$1=" "$ENV_FILE" 2>/dev/null || true; } | tail -1 | cut -d= -f2-; }
+
+# ----------------------------------------------------------------- 0. cek port (sebelum memasang apa pun)
+if [[ -f "$ENV_FILE" ]]; then
+  CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT)
+fi
+CWMP_PORT=${CWMP_PORT:-7547}; ADMIN_PORT=${ADMIN_PORT:-8080}
+[[ "$CWMP_PORT" =~ ^[0-9]+$ && "$ADMIN_PORT" =~ ^[0-9]+$ && "$CWMP_PORT" != "$ADMIN_PORT" ]] \
+  || die "CWMP_PORT ($CWMP_PORT) dan ADMIN_PORT ($ADMIN_PORT) harus angka dan berbeda"
+
+# Nama proses yang sedang LISTEN di port $1 (kosong jika bebas).
+port_owner() {
+  command -v ss >/dev/null || return 0
+  ss -Hltnp "sport = :$1" 2>/dev/null | { grep -oE 'users:\(\("[^"]+"' || true; } \
+    | sed -E 's/^users:\(\("//; s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
+check_port() {
+  local owner; owner=$(port_owner "$1")
+  [[ -z "$owner" || "$owner" == "acs-tr069" ]] && return 0
+  local hint="sudo $2=<port-lain> ./install.sh"
+  [[ -f "$ENV_FILE" ]] && hint="ubah $2 di $ENV_FILE lalu jalankan ulang ./install.sh"
+  die "Port $1 ($2) sudah dipakai oleh proses: $owner
+   (GenieACS memakai 7547 CWMP, 7557, 7567, 3000). Pilih port lain: $hint"
+}
+check_port "$CWMP_PORT" CWMP_PORT
+check_port "$ADMIN_PORT" ADMIN_PORT
+c_ok "Port bebas: CWMP $CWMP_PORT, dashboard $ADMIN_PORT"
 
 # ----------------------------------------------------------------- 1. user & folder
 c_info "Menyiapkan user dan folder"
@@ -104,11 +135,13 @@ if [[ ! -f "$ENV_FILE" ]]; then
   if [[ -z "${ACS_PUBLIC_URL:-}" ]]; then
     PUBLIC_IP=$(curl -s -4 -m 5 https://api.ipify.org || true)
     [[ -n "$PUBLIC_IP" ]] || PUBLIC_IP=$(hostname -I | awk '{print $1}')
-    ACS_PUBLIC_URL="http://$PUBLIC_IP:7547"
+    ACS_PUBLIC_URL="http://$PUBLIC_IP:$CWMP_PORT"
   fi
   ADMIN_PASS_GEN=$(rand 20)
   CWMP_PASS_GEN=$(rand 20)
-  sed -e "s|__ADMIN_PASS__|$ADMIN_PASS_GEN|" \
+  sed -e "s|^CWMP_PORT=.*|CWMP_PORT=$CWMP_PORT|" \
+      -e "s|^ADMIN_PORT=.*|ADMIN_PORT=$ADMIN_PORT|" \
+      -e "s|__ADMIN_PASS__|$ADMIN_PASS_GEN|" \
       -e "s|__CWMP_PASSWORD__|$CWMP_PASS_GEN|" \
       -e "s|__ACS_PUBLIC_URL__|$ACS_PUBLIC_URL|" \
       "$HERE/acs.env.example" > "$ENV_FILE"
@@ -119,7 +152,6 @@ fi
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 
-get() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -1 | cut -d= -f2-; }
 CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT); BIND_ADDR=$(get BIND_ADDR)
 
 # ----------------------------------------------------------------- 4. systemd
