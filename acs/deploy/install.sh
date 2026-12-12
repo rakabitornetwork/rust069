@@ -12,6 +12,11 @@
 #     CWMP_PORT=7548                      Port CWMP (default 7547). Ganti jika 7547 dipakai ACS lain, mis. GenieACS
 #     ADMIN_PORT=8080                     Port dashboard (default 8080)
 #     FORCE_BUILD=1                       Selalu build dari source (abaikan binary bawaan)
+#     ON_CONFLICT=ask|port|stop|abort     Jika port sudah dipakai layanan lain (mis. GenieACS):
+#                                           ask   = tanya interaktif (default bila ada terminal)
+#                                           port  = ACS ini otomatis pakai port bebas berikutnya
+#                                           stop  = nonaktifkan layanan/container pemilik port
+#                                           abort = berhenti dengan pesan (default tanpa terminal)
 #  CWMP_PORT/ADMIN_PORT hanya dipakai saat install pertama; setelah itu ubah di /etc/acs/acs.env.
 #
 #  Menjalankan ulang script = upgrade: binary & unit diperbarui, /etc/acs/acs.env dan data dipertahankan.
@@ -46,6 +51,23 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$UNIT" && systemctl daemon-reload
   rm -rf "$BIN_DIR"
   c_ok "ACS dihapus. Data ($DATA_DIR) dan konfigurasi ($ENV_FILE) TIDAK dihapus."
+  LIST=$ENV_DIR/disabled-by-installer
+  if [[ -s "$LIST" ]]; then
+    c_info "Layanan yang dulu dinonaktifkan installer:"; sed 's/^/     /' "$LIST"
+    a=n; [[ -r /dev/tty ]] && { read -r -p "   Aktifkan kembali sekarang? [Y/n]: " a </dev/tty || a=n; a=${a:-y}; }
+    if [[ "$a" =~ ^[yY] ]]; then
+      while IFS=: read -r kind name policy; do
+        case "$kind" in
+          systemd) systemctl enable --now "$name" && c_ok "Diaktifkan: $name" || c_warn "Gagal mengaktifkan $name" ;;
+          docker)  { docker update --restart="${policy:-no}" "$name" >/dev/null && docker start "$name" >/dev/null; } \
+                     && c_ok "Container dijalankan: $name" || c_warn "Gagal menjalankan container $name" ;;
+        esac
+      done < "$LIST"
+      rm -f "$LIST"
+    else
+      c_warn "Aktifkan manual: systemctl enable --now <unit>  /  docker start <container>"
+    fi
+  fi
   exit 0
 fi
 
@@ -76,16 +98,127 @@ port_owner() {
   ss -Hltnp "sport = :$1" 2>/dev/null | { grep -oE 'users:\(\("[^"]+"' || true; } \
     | sed -E 's/^users:\(\("//; s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//'
 }
-check_port() {
-  local owner; owner=$(port_owner "$1")
-  [[ -z "$owner" || "$owner" == "acs-tr069" ]] && return 0
-  local hint="sudo $2=<port-lain> ./install.sh"
-  [[ -f "$ENV_FILE" ]] && hint="ubah $2 di $ENV_FILE lalu jalankan ulang ./install.sh"
-  die "Port $1 ($2) sudah dipakai oleh proses: $owner
-   (GenieACS memakai 7547 CWMP, 7557, 7567, 3000). Pilih port lain: $hint"
+port_pid() { ss -Hltnp "sport = :$1" 2>/dev/null | { grep -oE 'pid=[0-9]+' || true; } | sed -n '1s/pid=//p'; }
+# Unit systemd pemilik PID $1 (kosong jika tidak diketahui).
+pid_unit() {
+  local u; u=$(ps -o unit= -p "$1" 2>/dev/null | tr -d ' ') || true
+  [[ -n "$u" && "$u" != "-" ]] || u=$({ grep -oE '[^/]+\.service' "/proc/$1/cgroup" 2>/dev/null || true; } | tail -1)
+  echo "$u"
 }
-check_port "$CWMP_PORT" CWMP_PORT
-check_port "$ADMIN_PORT" ADMIN_PORT
+# Unit yang tidak boleh dimatikan installer (mematikannya bisa merusak sistem).
+unit_protected() {
+  case "$1" in
+    ""|acs.service|docker.service|containerd.service|podman*|ssh.service|sshd.service|dbus*|systemd-*|user@*|init.scope|*.scope) return 0 ;;
+  esac
+  return 1
+}
+docker_container_on() {
+  command -v docker >/dev/null || return 0
+  docker ps --filter "publish=$1" --format '{{.Names}}' 2>/dev/null | sed -n 1p
+}
+next_free_port() {
+  local p=$1 other=$2
+  while [[ -n "$(port_owner "$p")" || "$p" == "$other" ]]; do p=$((p + 1)); done
+  echo "$p"
+}
+ask() { local a; read -r -p "$1" a </dev/tty || a=""; echo "${a:-$2}"; }
+can_ask() { [[ -r /dev/tty ]] && { : </dev/tty; } 2>/dev/null; }
+
+DISABLED_LIST=$ENV_DIR/disabled-by-installer
+PORT_CHANGED=0
+
+# Ganti port $1 (nama var) dari $2 ke $3: variabel + acs.env (jika sudah ada).
+switch_port() {
+  local var=$1 old=$2 new=$3
+  printf -v "$var" '%s' "$new"
+  if [[ -f "$ENV_FILE" ]]; then
+    sed -i "s|^$var=.*|$var=$new|" "$ENV_FILE"
+    [[ "$var" == CWMP_PORT ]] && sed -i -E "s#^(ACS_PUBLIC_URL=.*):$old(/.*)?\$#\1:$new\2#" "$ENV_FILE"
+  fi
+  [[ "$var" == CWMP_PORT ]] && PORT_CHANGED=1
+  c_ok "$var dipindah ke $new"
+}
+
+record() { grep -qxF "$1" "$DISABLED_LIST" 2>/dev/null || echo "$1" >> "$DISABLED_LIST"; }
+# Matikan pemilik port: unit systemd (disable --now) atau container Docker (stop + restart=no).
+stop_owner() {
+  local port=$1 unit=$2 container=$3
+  mkdir -p "$ENV_DIR"
+  if [[ -n "$container" ]]; then
+    local policy; policy=$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$container" 2>/dev/null) || true
+    docker update --restart=no "$container" >/dev/null
+    docker stop "$container" >/dev/null
+    record "docker:$container:${policy:-no}"
+    c_ok "Container Docker '$container' dihentikan & tidak auto-start lagi"
+  else
+    systemctl disable --now "$unit"
+    record "systemd:$unit"
+    c_ok "Service $unit dihentikan & dinonaktifkan dari boot"
+  fi
+  for _ in $(seq 1 10); do [[ -z "$(port_owner "$port")" ]] && return 0; sleep 1; done
+  die "Port $port masih dipakai oleh: $(port_owner "$port") — hentikan manual lalu jalankan ulang"
+}
+
+# Selesaikan bentrok port. ON_CONFLICT = ask (default jika ada terminal) | port | stop | abort (default tanpa terminal).
+resolve_port() {
+  local var=$1 port=${!1} other=$2 owner pid unit="" container="" stoppable=0 what mode
+  owner=$(port_owner "$port")
+  [[ -z "$owner" || "$owner" == "acs-tr069" ]] && return 0
+
+  pid=$(port_pid "$port")
+  if [[ "$owner" == docker-proxy* ]]; then
+    container=$(docker_container_on "$port")
+    [[ -n "$container" ]] && stoppable=1 && what="container Docker '$container'"
+  elif [[ -n "$pid" ]]; then
+    unit=$(pid_unit "$pid")
+    unit_protected "$unit" || { stoppable=1; what="service systemd $unit"; }
+  fi
+  local suggest; suggest=$(next_free_port $((port + 1)) "$other")
+
+  c_warn "Port $port ($var) sudah dipakai oleh proses '$owner'${unit:+ (unit: $unit)}${container:+ (container: $container)}"
+  mode=${ON_CONFLICT:-}
+  if [[ -z "$mode" ]]; then
+    if can_ask; then
+      echo "   1) Pakai port lain untuk ACS ini (saran: $suggest) — layanan lain tetap jalan"
+      if [[ $stoppable == 1 ]]; then
+        echo "   2) Nonaktifkan $what — CPE yang mengarah ke port $port akan pindah ke ACS ini"
+      else
+        echo "   2) (tidak tersedia: pemilik port tidak bisa dimatikan otomatis dengan aman)"
+      fi
+      echo "   3) Batal"
+      case "$(ask "   Pilih [1/2/3] (default 1): " 1)" in
+        1) mode=port ;;
+        2) mode=stop ;;
+        *) mode=abort ;;
+      esac
+    else
+      mode=abort
+    fi
+  fi
+
+  case "$mode" in
+    port)
+      if can_ask && [[ -z "${ON_CONFLICT:-}" ]]; then
+        suggest=$(ask "   Port baru untuk $var [$suggest]: " "$suggest")
+        [[ "$suggest" =~ ^[0-9]+$ && "$suggest" != "$other" && -z "$(port_owner "$suggest")" ]] \
+          || die "Port $suggest tidak valid / sedang dipakai"
+      fi
+      switch_port "$var" "$port" "$suggest" ;;
+    stop)
+      [[ $stoppable == 1 ]] || die "Pemilik port $port ('$owner'${unit:+, $unit}) tidak bisa dimatikan otomatis dengan aman. Hentikan manual atau pakai ON_CONFLICT=port"
+      if [[ -z "${ON_CONFLICT:-}" ]]; then
+        [[ "$(ask "   Yakin menonaktifkan $what? [y/N]: " n)" =~ ^[yY] ]] || die "Dibatalkan"
+      fi
+      stop_owner "$port" "$unit" "$container" ;;
+    abort|*)
+      die "Port $port ($var) bentrok dengan '$owner'. Jalankan ulang dengan salah satu:
+   sudo ON_CONFLICT=port ./install.sh   # ACS ini pakai port lain (mis. $suggest)
+   sudo ON_CONFLICT=stop ./install.sh   # nonaktifkan ${what:-pemilik port} (jika aman)
+   sudo $var=<port> ./install.sh        # tentukan port sendiri (install pertama)" ;;
+  esac
+}
+resolve_port CWMP_PORT "$ADMIN_PORT"
+resolve_port ADMIN_PORT "$CWMP_PORT"
 c_ok "Port bebas: CWMP $CWMP_PORT, dashboard $ADMIN_PORT"
 
 # ----------------------------------------------------------------- 1. user & folder
@@ -213,5 +346,7 @@ echo " Konfigurasi : $ENV_FILE   (ubah lalu: systemctl restart acs)"
 echo " Data & DB   : $DATA_DIR"
 echo " Log         : journalctl -u acs -f"
 echo "=================================================================="
+[[ $PORT_CHANGED == 1 ]] && c_warn "Port CWMP berbeda dari default — pastikan ACS URL di ONT memakai port ${CWMP_PORT}."
+[[ -s "$DISABLED_LIST" ]] && c_warn "Dinonaktifkan oleh installer: $(tr '\n' ' ' < "$DISABLED_LIST")— dipulihkan otomatis oleh --uninstall."
 [[ $FIRST_INSTALL == 1 ]] && c_warn "Simpan password di atas sekarang — hanya ditampilkan sekali (atau lihat $ENV_FILE)."
 exit 0

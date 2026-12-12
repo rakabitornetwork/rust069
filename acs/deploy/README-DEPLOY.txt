@@ -12,9 +12,19 @@ DEPLOY TR-069 ACS KE VPS
    Opsional, dashboard hanya boleh dibuka dari IP Anda (jika ufw aktif):
      sudo ADMIN_ALLOW_IP=<IP-ANDA> ./install.sh
 
-   Jika VPS sudah menjalankan GenieACS (port 7547, 7557, 7567, 3000), pakai port CWMP lain:
-     sudo CWMP_PORT=7548 ./install.sh
-   Installer mengecek port lebih dulu dan berhenti dengan pesan jelas bila bentrok.
+   Jika VPS sudah menjalankan GenieACS (port 7547, 7557, 7567, 3000), installer mendeteksi
+   bentrok port dan menawarkan pilihan:
+     1) ACS ini pakai port lain (mis. 7548) — GenieACS tetap jalan
+     2) Nonaktifkan layanan pemilik port (mis. genieacs-cwmp.service atau container Docker)
+        — CPE yang mengarah ke :7547 otomatis pindah ke ACS ini; UI GenieACS (3000) tetap jalan
+     3) Batal
+   Tanpa tanya (mis. lewat script):
+     sudo ON_CONFLICT=port ./install.sh    # pilihan 1
+     sudo ON_CONFLICT=stop ./install.sh    # pilihan 2
+     sudo CWMP_PORT=7548 ./install.sh      # tentukan port sendiri
+   Layanan penting (docker, sshd, systemd-*) tidak pernah dimatikan installer.
+   Layanan yang dinonaktifkan dicatat di /etc/acs/disabled-by-installer dan
+   ditawarkan untuk diaktifkan kembali saat --uninstall.
 
 3. Catat password yang ditampilkan di akhir (juga ada di /etc/acs/acs.env).
 
