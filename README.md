@@ -68,8 +68,8 @@ Kebutuhan:
 ### Opsi A: dari paket rilis (paling cepat, tanpa compile)
 
 ```bash
-curl -LO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz
-curl -LO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz.sha256
+curl -fLO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz
+curl -fLO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz.sha256
 sha256sum -c acs-deploy.tar.gz.sha256
 tar xzf acs-deploy.tar.gz && cd acs-deploy
 sudo ./install.sh
