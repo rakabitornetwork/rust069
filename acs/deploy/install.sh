@@ -3,6 +3,8 @@
 #  Installer TR-069 ACS untuk VPS Linux (systemd).  Jalankan sebagai root:
 #
 #     tar xzf acs-deploy.tar.gz && cd acs-deploy && sudo ./install.sh
+#  atau langsung dari git clone (otomatis build dari source):
+#     git clone <repo> && cd <repo>/acs/deploy && sudo ./install.sh
 #
 #  Opsi (environment variable, semuanya opsional):
 #     ACS_PUBLIC_URL=http://1.2.3.4:7547   URL port CWMP yang dijangkau CPE (default: auto-deteksi IP publik)
@@ -22,6 +24,10 @@ ENV_DIR=/etc/acs
 ENV_FILE=$ENV_DIR/acs.env
 UNIT=/etc/systemd/system/acs.service
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Source untuk build: folder source/ di tarball, atau folder induk saat dijalankan dari git clone.
+if [[ -f "$HERE/source/Cargo.toml" ]]; then SRC_DIR="$HERE/source"
+elif [[ -f "$HERE/../Cargo.toml" ]]; then SRC_DIR="$(cd "$HERE/.." && pwd)"
+else SRC_DIR=""; fi
 
 c_ok()   { printf '\033[32m✔\033[0m %s\n' "$*"; }
 c_info() { printf '\033[36m➜\033[0m %s\n' "$*"; }
@@ -61,7 +67,13 @@ chmod 750 "$DATA_DIR"
 # ----------------------------------------------------------------- 2. binary
 NEW_BIN="$HERE/acs-tr069"
 if [[ "${FORCE_BUILD:-0}" == "1" ]] || ! glibc_ok || ! "$NEW_BIN" --help &>/dev/null; then
-  c_warn "Binary bawaan tidak bisa dipakai di sistem ini (glibc < 2.34 / arsitektur lain) — build dari source"
+  if [[ ! -x "$NEW_BIN" ]]; then
+    c_warn "Binary siap pakai tidak ada di paket ini — build dari source"
+  else
+    c_warn "Binary bawaan tidak bisa dipakai di sistem ini (glibc < 2.34 / arsitektur lain) — build dari source"
+  fi
+  [[ -n "$SRC_DIR" ]] || die "Source code tidak ditemukan (butuh source/Cargo.toml atau ../Cargo.toml)"
+  c_info "Build butuh ~1 GB disk & beberapa menit"
   if command -v apt-get >/dev/null; then
     apt-get update -qq && apt-get install -y -qq build-essential curl ca-certificates >/dev/null
   elif command -v dnf >/dev/null; then
@@ -74,8 +86,8 @@ if [[ "${FORCE_BUILD:-0}" == "1" ]] || ! glibc_ok || ! "$NEW_BIN" --help &>/dev/
   fi
   # shellcheck disable=SC1091
   source "$HOME/.cargo/env"
-  (cd "$HERE/source" && cargo build --release --locked)
-  NEW_BIN="$HERE/source/target/release/acs-tr069"
+  (cd "$SRC_DIR" && cargo build --release --locked)
+  NEW_BIN="$SRC_DIR/target/release/acs-tr069"
 fi
 
 if systemctl is-active --quiet acs.service; then
@@ -107,15 +119,17 @@ fi
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"
 
+get() { { grep -E "^$1=" "$ENV_FILE" || true; } | tail -1 | cut -d= -f2-; }
+CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT); BIND_ADDR=$(get BIND_ADDR)
+
 # ----------------------------------------------------------------- 4. systemd
 install -m 0644 "$HERE/acs.service" "$UNIT"
 systemctl daemon-reload
-systemctl enable --now acs.service >/dev/null 2>&1
+systemctl enable --quiet acs.service
+systemctl start acs.service || { journalctl -u acs.service -n 30 --no-pager; die "Service gagal start — lihat log di atas"; }
 c_ok "Service systemd aktif & otomatis jalan saat boot"
 
 # ----------------------------------------------------------------- 5. firewall (ufw)
-get() { grep -E "^$1=" "$ENV_FILE" | tail -1 | cut -d= -f2-; }
-CWMP_PORT=$(get CWMP_PORT); ADMIN_PORT=$(get ADMIN_PORT)
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >/dev/null; then
   ufw allow "${CWMP_PORT:-7547}/tcp" comment 'ACS CWMP' >/dev/null
   c_ok "ufw: port ${CWMP_PORT:-7547}/tcp (CWMP) dibuka"
@@ -126,12 +140,27 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep "Status: active" >
     c_warn "ufw: port dashboard ${ADMIN_PORT:-8080} TIDAK dibuka. Buka untuk IP Anda saja:"
     echo "      sudo ufw allow from <IP-ANDA> to any port ${ADMIN_PORT:-8080} proto tcp"
   fi
+elif command -v firewall-cmd >/dev/null && firewall-cmd --state &>/dev/null; then
+  firewall-cmd --quiet --permanent --add-port="${CWMP_PORT:-7547}/tcp"
+  c_ok "firewalld: port ${CWMP_PORT:-7547}/tcp (CWMP) dibuka"
+  if [[ -n "${ADMIN_ALLOW_IP:-}" ]]; then
+    firewall-cmd --quiet --permanent --add-rich-rule="rule family=ipv4 source address=$ADMIN_ALLOW_IP port port=${ADMIN_PORT:-8080} protocol=tcp accept"
+    c_ok "firewalld: dashboard ${ADMIN_PORT:-8080}/tcp dibuka hanya untuk $ADMIN_ALLOW_IP"
+  else
+    c_warn "firewalld: port dashboard ${ADMIN_PORT:-8080} TIDAK dibuka. Jalankan ulang dengan ADMIN_ALLOW_IP=<IP-ANDA>"
+  fi
+  firewall-cmd --quiet --reload
+else
+  c_warn "Tidak ada firewall aktif (ufw/firewalld): dashboard port ${ADMIN_PORT:-8080} TERBUKA untuk publik via HTTP."
+  c_warn "Disarankan: batasi ke IP Anda, atau set BIND_ADDR=127.0.0.1 lalu akses lewat SSH tunnel / reverse proxy HTTPS."
 fi
 
 # ----------------------------------------------------------------- 6. health check
+CHECK_HOST=127.0.0.1
+[[ -n "${BIND_ADDR:-}" && "$BIND_ADDR" != "0.0.0.0" && "$BIND_ADDR" != "::" ]] && CHECK_HOST=$BIND_ADDR
 ok=0
 for _ in $(seq 1 15); do
-  if curl -fs -m 2 "http://127.0.0.1:${ADMIN_PORT:-8080}/healthz" >/dev/null; then ok=1; break; fi
+  if curl -fs -m 2 "http://$CHECK_HOST:${ADMIN_PORT:-8080}/healthz" >/dev/null; then ok=1; break; fi
   sleep 1
 done
 [[ $ok == 1 ]] || { journalctl -u acs.service -n 30 --no-pager; die "ACS tidak merespons — lihat log di atas"; }
@@ -141,7 +170,7 @@ PUB=$(get ACS_PUBLIC_URL); HOST=${PUB#http://}; HOST=${HOST%%:*}
 echo
 echo "=================================================================="
 echo " Dashboard  : http://$HOST:${ADMIN_PORT:-8080}"
-echo " Login      : $(get ADMIN_USER) / $( [[ $FIRST_INSTALL == 1 ]] && get ADMIN_PASS || echo '(tidak berubah)')"
+echo " Login      : $(get ADMIN_USER) / $( [[ $FIRST_INSTALL == 1 ]] && get ADMIN_PASS || echo '(tidak berubah — lihat ADMIN_PASS di acs.env, atau password yang diset dari panel)')"
 echo
 echo " Setting di ONT/router (menu TR-069):"
 echo "   ACS URL                 : http://$HOST:${CWMP_PORT:-7547}/"
