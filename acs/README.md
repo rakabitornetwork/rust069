@@ -157,6 +157,8 @@ curl -b jar -H 'x-acs-csrf: 1' -H 'content-type: application/json' \
 
 ## Deploy di Linux VPS (systemd)
 
+> Cara yang disarankan adalah memakai installer otomatis `deploy/install.sh`. Installer ini mengurus user, binary, `/etc/acs/acs.env`, service, firewall, dan bentrok port dengan GenieACS. Lihat [README utama](../README.md#instalasi-cepat-di-vps). Langkah manual di bawah ini hanya untuk referensi.
+
 ```bash
 sudo useradd --system --home /var/lib/acs --shell /usr/sbin/nologin acs
 sudo mkdir -p /opt/acs /var/lib/acs/files
