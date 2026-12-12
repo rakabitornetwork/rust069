@@ -329,6 +329,25 @@ pub async fn parameter_paths_like(pool: &SqlitePool, device_id: i64, pattern: &s
         .await
 }
 
+/// Parameter `Username` PPPoE perangkat: (path, nilai). Memilih koneksi PPP yang username-nya terisi
+/// (ONT sering punya beberapa WANPPPConnection, mis. TR-069/VoIP/Internet); bila semuanya kosong,
+/// yang pertama menurut urutan path. `None` jika ONT belum pernah melaporkan parameter PPP.
+pub async fn pppoe_username_param(pool: &SqlitePool, device_id: i64, root: &str) -> sqlx::Result<Option<(String, String)>> {
+    let pattern = if root == "Device" {
+        "Device.PPP.Interface.%.Username"
+    } else {
+        "%.WANPPPConnection.%.Username"
+    };
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT path, value FROM device_parameters WHERE device_id = ? AND path LIKE ? ORDER BY path")
+            .bind(device_id)
+            .bind(pattern)
+            .fetch_all(pool)
+            .await?;
+    let rows: Vec<(String, String)> = rows.into_iter().filter(|(p, _)| !p.contains("X_CU_Function")).collect();
+    Ok(rows.iter().find(|(_, v)| !v.is_empty()).or_else(|| rows.first()).cloned())
+}
+
 // ---------------------------------------------------------------- tasks
 
 pub async fn next_pending_task(pool: &SqlitePool, device_id: i64) -> sqlx::Result<Option<DeviceTask>> {

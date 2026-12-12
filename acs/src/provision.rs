@@ -144,25 +144,18 @@ pub async fn wifi_values(
 
 /// Nilai SPV untuk setting PPPoE (username/password).
 pub async fn pppoe_values(pool: &SqlitePool, device: &Device, username: Option<&str>, password: Option<&str>) -> Vec<SpvValue> {
-    let base = if device.data_model_root == "Device" {
-        db::parameter_paths_like(pool, device.id, "Device.PPP.Interface.%.Username")
-            .await
-            .ok()
-            .and_then(|v| v.into_iter().next())
-            .map(|p| p.trim_end_matches(".Username").to_string())
-            .unwrap_or_else(|| "Device.PPP.Interface.1".into())
-    } else {
-        db::parameter_paths_like(
-            pool,
-            device.id,
-            "InternetGatewayDevice.WANDevice.%.WANConnectionDevice.%.WANPPPConnection.%.Username",
-        )
+    let base = db::pppoe_username_param(pool, device.id, &device.data_model_root)
         .await
         .ok()
-        .and_then(|v| v.into_iter().next())
-        .map(|p| p.trim_end_matches(".Username").to_string())
-        .unwrap_or_else(|| "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1".into())
-    };
+        .flatten()
+        .map(|(p, _)| p.trim_end_matches(".Username").to_string())
+        .unwrap_or_else(|| {
+            if device.data_model_root == "Device" {
+                "Device.PPP.Interface.1".into()
+            } else {
+                "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1".into()
+            }
+        });
     let mut out = Vec::new();
     if let Some(u) = username.filter(|v| !v.is_empty()) {
         out.push(SpvValue { name: format!("{base}.Username"), value: u.into(), value_type: Some("xsd:string".into()) });

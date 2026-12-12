@@ -269,6 +269,14 @@ async fn get_device(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResul
             summary.insert(key.into(), json!(v));
         }
     }
+    // PPPoE: username bisa dibaca; password TR-069 bersifat tulis-saja (ONT selalu membalas kosong).
+    if let Some((path, user)) = db::pppoe_username_param(&st.db, id, &root).await? {
+        summary.insert("pppoe_known".into(), json!(true));
+        summary.insert("pppoe_path".into(), json!(path));
+        if !user.is_empty() {
+            summary.insert("pppoe_username".into(), json!(user));
+        }
+    }
     let param_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM device_parameters WHERE device_id = ?")
         .bind(id)
         .fetch_one(&st.db)

@@ -69,8 +69,9 @@
       <div class="card p-5">
         <h3 class="font-semibold mb-3 flex items-center gap-2"><i data-lucide="globe" class="w-4 h-4"></i>PPPoE</h3>
         <div class="space-y-3">
-          <div><label class="lbl">Username PPPoE</label><input class="inp" x-model="pppoe.username" autocomplete="off"></div>
-          <div><label class="lbl">Password PPPoE</label><input class="inp" x-model="pppoe.password" type="text" autocomplete="off"></div>
+          <div><label class="lbl">Username PPPoE</label><input class="inp" x-model="pppoe.username" autocomplete="off" :placeholder="info.summary?.pppoe_known ? 'kosong di ONT (DHCP/belum dikonfigurasi)' : 'belum diketahui — lakukan Refresh Parameter'"></div>
+          <div><label class="lbl">Password PPPoE</label><input class="inp" x-model="pppoe.password" type="text" autocomplete="off" placeholder="isi hanya untuk mengganti">
+            <p class="text-xs text-slate-500 mt-1">Password PPPoE tidak dapat dibaca dari ONT (parameter tulis-saja di TR-069), jadi kolom ini selalu kosong.</p></div>
           <p class="text-xs text-slate-500">Path WANPPPConnection / PPP.Interface dideteksi otomatis dari parameter yang sudah diketahui (lakukan Refresh Parameter dulu untuk akurasi).</p>
           <button class="btn-primary" @click="submitPppoe()" :disabled="busy || (!pppoe.username && !pppoe.password)"><i data-lucide="send" class="w-4 h-4"></i>Terapkan</button>
         </div>
@@ -265,6 +266,7 @@ function devicePage(id) {
         if (!quiet) {
           this.tagInput = JSON.parse(this.d.tags || '[]').join(', ');
           this.cr.username = this.d.connection_request_username || '';
+          this.pppoe.username = (this.info.summary || {}).pppoe_username || '';
         }
         this.$nextTick(icons);
       } catch (e) { if (!quiet) toast(e.message, 'err'); }
@@ -281,7 +283,7 @@ function devicePage(id) {
       return [
         ['Serial Number', d.serial_number], ['OUI', d.oui], ['Manufacturer', d.manufacturer], ['Product Class', d.product_class],
         ['Model', s.model_name], ['Firmware', d.software_version], ['Hardware', d.hardware_version], ['IP WAN', d.ip_address],
-        ['MAC WAN', s.mac_address], ['SSID 1', s.ssid], ['Optical RX', this.optical(s, 'rx')], ['Optical TX', this.optical(s, 'tx')],
+        ['MAC WAN', s.mac_address], ['Username PPPoE', s.pppoe_username], ['SSID 1', s.ssid], ['Optical RX', this.optical(s, 'rx')], ['Optical TX', this.optical(s, 'tx')],
         ['Uptime', s.uptime ? fmtUptime(s.uptime) : null], ['Periodic Inform', s.periodic_interval ? s.periodic_interval + ' dtk' : null],
         ['Connection Request URL', d.connection_request_url], ['Event terakhir', d.last_events],
         ['Inform terakhir', d.last_inform_at ? fmtTs(d.last_inform_at) + ' (' + ago(d.last_inform_at) + ')' : null],

@@ -327,3 +327,44 @@ async fn change_admin_password_from_panel() {
     assert!(acs::db::delete_setting(&st.db, acs::db::ADMIN_PASSWORD_HASH_KEY).await.unwrap());
     assert_eq!(send(&app, form("admin")).await.0, StatusCode::SEE_OTHER);
 }
+
+#[tokio::test]
+async fn pppoe_username_in_summary_and_used_for_set() {
+    let (st, app) = setup().await;
+    let cookie = login(&app).await;
+    let id = seed_device(&st, "PPP1", "InternetGatewayDevice").await;
+
+    // Belum ada parameter PPP -> tidak diketahui.
+    let (_, v) = api(&app, &cookie, "GET", &format!("/api/devices/{id}"), None).await;
+    assert!(v["summary"].get("pppoe_known").is_none());
+
+    let p = |n: &str, val: &str| acs::models::ParamValue { name: n.into(), value: val.into(), value_type: "xsd:string".into() };
+    let w = "InternetGatewayDevice.WANDevice.1.WANConnectionDevice";
+    acs::db::upsert_parameters(
+        &st.db,
+        id,
+        &[
+            p(&format!("{w}.1.WANPPPConnection.1.Username"), ""), // mis. WAN manajemen, kosong
+            p(&format!("{w}.2.WANPPPConnection.1.Username"), "pelanggan01"),
+            p(&format!("{w}.2.WANPPPConnection.1.Password"), ""), // tulis-saja: selalu kosong
+            p("InternetGatewayDevice.X_CU_Function.PPPOE_EMULATOR.Username", "abaikan"),
+        ],
+    )
+    .await
+    .unwrap();
+
+    let (_, v) = api(&app, &cookie, "GET", &format!("/api/devices/{id}"), None).await;
+    assert_eq!(v["summary"]["pppoe_username"], "pelanggan01");
+    assert_eq!(v["summary"]["pppoe_known"], true);
+    assert!(v["summary"]["pppoe_path"].as_str().unwrap().contains("WANConnectionDevice.2."));
+
+    // Mengganti password harus menulis ke koneksi yang sama (bukan koneksi kosong nomor 1).
+    let (s, _) = api(&app, &cookie, "POST", &format!("/api/devices/{id}/pppoe"), Some(json!({"password": "rahasia123"}))).await;
+    assert_eq!(s, StatusCode::OK);
+    let payload: String = sqlx::query_scalar("SELECT payload_json FROM device_tasks WHERE device_id = ? ORDER BY id DESC LIMIT 1")
+        .bind(id)
+        .fetch_one(&st.db)
+        .await
+        .unwrap();
+    assert!(payload.contains("WANConnectionDevice.2.WANPPPConnection.1.Password"), "{payload}");
+}
