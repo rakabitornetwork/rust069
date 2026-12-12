@@ -119,7 +119,7 @@ unit_protected() {
 }
 docker_container_on() {
   command -v docker >/dev/null || return 0
-  docker ps --filter "publish=$1" --format '{{.Names}}' 2>/dev/null | sed -n 1p
+  { docker ps --filter "publish=$1" --format '{{.Names}}' 2>/dev/null || true; } | sed -n 1p
 }
 next_free_port() {
   local p=$1 other=$2
@@ -171,16 +171,17 @@ stop_owner() {
 # Layanan GenieACS yang aktif/enabled: unit systemd genieacs* dan container berimage genieacs.
 genieacs_units() {
   local u
-  { systemctl list-units --type=service --all --no-legend --plain 'genieacs*' 2>/dev/null | awk '{print $1}'
-    systemctl list-unit-files --type=service --no-legend 'genieacs*' 2>/dev/null | awk '{print $1}'
-  } | sort -u | while read -r u; do
+  # `systemctl list-unit-files` keluar dengan kode 1 bila tidak ada yang cocok → `|| true` (pipefail).
+  { systemctl list-units --type=service --all --no-legend --plain 'genieacs*' 2>/dev/null || true
+    systemctl list-unit-files --type=service --no-legend 'genieacs*' 2>/dev/null || true
+  } | awk '{print $1}' | sort -u | while read -r u; do
     [[ "$u" == *.service ]] || continue
     if systemctl is-active --quiet "$u" || systemctl is-enabled --quiet "$u" 2>/dev/null; then echo "$u"; fi
   done
 }
 genieacs_containers() {
   command -v docker >/dev/null || return 0
-  docker ps --format '{{.Names}}	{{.Image}}' 2>/dev/null | awk -F'\t' 'tolower($2) ~ /genieacs/ {print $1}'
+  { docker ps --format '{{.Names}}	{{.Image}}' 2>/dev/null || true; } | awk -F'\t' 'tolower($2) ~ /genieacs/ {print $1}'
 }
 genieacs_summary() { { genieacs_units; genieacs_containers; } | tr '\n' ' ' | sed 's/ $//'; }
 # Hentikan semua layanan GenieACS. $1=1 berarti tanpa konfirmasi.
