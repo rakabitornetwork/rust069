@@ -368,3 +368,61 @@ async fn pppoe_username_in_summary_and_used_for_set() {
         .unwrap();
     assert!(payload.contains("WANConnectionDevice.2.WANPPPConnection.1.Password"), "{payload}");
 }
+
+#[tokio::test]
+async fn connected_hosts_listing_tr098_and_tr181() {
+    let (st, app) = setup().await;
+    let cookie = login(&app).await;
+    let p = |n: &str, val: &str| acs::models::ParamValue { name: n.into(), value: val.into(), value_type: "xsd:string".into() };
+
+    // --- TR-098: 3 host (1 Wi-Fi aktif dgn sinyal, 1 LAN aktif, 1 tidak aktif)
+    let id = seed_device(&st, "HOST98", "InternetGatewayDevice").await;
+    let h = "InternetGatewayDevice.LANDevice.1.Hosts.Host";
+    let ap = "InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.AssociatedDevice.1";
+    acs::db::upsert_parameters(&st.db, id, &[
+        p(&format!("{h}.1.PhysAddress"), "aa:bb:cc:00:00:01"), p(&format!("{h}.1.IPAddress"), "192.168.1.10"),
+        p(&format!("{h}.1.HostName"), "hp-andi"), p(&format!("{h}.1.Active"), "1"), p(&format!("{h}.1.InterfaceType"), "802.11"),
+        p(&format!("{h}.2.PhysAddress"), "AA:BB:CC:00:00:02"), p(&format!("{h}.2.IPAddress"), "192.168.1.11"),
+        p(&format!("{h}.2.Active"), "true"), p(&format!("{h}.2.InterfaceType"), "Ethernet"),
+        p(&format!("{h}.3.PhysAddress"), "AA:BB:CC:00:00:03"), p(&format!("{h}.3.Active"), "0"),
+        p(&format!("{h}.3.InterfaceType"), "Ethernet"),
+        p(&format!("{ap}.AssociatedDeviceMACAddress"), "AA:BB:CC:00:00:01"), p(&format!("{ap}.SignalStrength"), "-55"),
+    ]).await.unwrap();
+
+    let (s, v) = api(&app, &cookie, "GET", &format!("/api/devices/{id}/hosts"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!((v["total"].as_i64(), v["active"].as_i64(), v["wifi"].as_i64(), v["lan"].as_i64()), (Some(3), Some(2), Some(1), Some(2)));
+    let first = &v["items"][0];
+    assert_eq!(first["mac"], "AA:BB:CC:00:00:01");
+    assert_eq!(first["connection"], "Wi-Fi");
+    assert_eq!(first["signal"], "-55");
+    assert_eq!(first["wlan"], "WLAN 1");
+    assert_eq!(first["hostname"], "hp-andi");
+    assert_eq!(v["items"][2]["active"], false);
+
+    // --- TR-181
+    let id2 = seed_device(&st, "HOST181", "Device").await;
+    acs::db::upsert_parameters(&st.db, id2, &[
+        p("Device.Hosts.Host.1.PhysAddress", "11:22:33:44:55:66"), p("Device.Hosts.Host.1.IPAddress", "10.0.0.5"),
+        p("Device.Hosts.Host.1.Active", "true"), p("Device.Hosts.Host.1.Layer1Interface", "Device.Ethernet.Interface.1"),
+    ]).await.unwrap();
+    let (_, v) = api(&app, &cookie, "GET", &format!("/api/devices/{id2}/hosts"), None).await;
+    assert_eq!((v["total"].as_i64(), v["active"].as_i64(), v["lan"].as_i64()), (Some(1), Some(1), Some(1)));
+
+    // --- Perangkat tanpa data -> kosong, bukan error
+    let id3 = seed_device(&st, "HOSTNONE", "Device").await;
+    let (s, v) = api(&app, &cookie, "GET", &format!("/api/devices/{id3}/hosts"), None).await;
+    assert_eq!((s, v["total"].as_i64()), (StatusCode::OK, Some(0)));
+
+    // --- POST mengantrekan GetParameterValues untuk subtree Hosts
+    let (s, _) = api(&app, &cookie, "POST", &format!("/api/devices/{id}/hosts"), Some(json!({ "summon": false }))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, t) = api(&app, &cookie, "GET", &format!("/api/devices/{id}/tasks"), None).await;
+    let task = &t["items"][0];
+    assert_eq!(task["rpc_method"], "GetParameterValues");
+    assert!(task["payload_json"].as_str().unwrap().contains("LANDevice.1.Hosts."));
+
+    // --- Tanpa login ditolak
+    let (s, _, _) = send(&app, Request::get(format!("/api/devices/{id}/hosts")).body(Body::empty()).unwrap()).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}

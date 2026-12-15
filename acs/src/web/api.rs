@@ -33,6 +33,7 @@ pub fn routes(max_upload: usize) -> Router<AppState> {
         .route("/api/devices/{id}/reboot", post(reboot))
         .route("/api/devices/{id}/factory-reset", post(factory_reset))
         .route("/api/devices/{id}/refresh", post(refresh))
+        .route("/api/devices/{id}/hosts", get(list_hosts).post(refresh_hosts))
         .route("/api/devices/{id}/wifi", post(wifi))
         .route("/api/devices/{id}/pppoe", post(pppoe))
         .route("/api/devices/{id}/set", post(set_params))
@@ -859,4 +860,130 @@ async fn delete_file(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResu
         let _ = tokio::fs::remove_file(st.cfg.files_dir.join(&f.filename)).await;
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+// ---------------------------------------------------------------- perangkat terhubung (LAN hosts)
+
+/// Ambil indeks numerik dan nama field dari path `...<marker>.<n>.<field>`.
+fn split_indexed<'a>(path: &'a str, marker: &str) -> Option<(u32, &'a str)> {
+    let rest = &path[path.find(marker)? + marker.len()..];
+    let (idx, field) = rest.split_once('.')?;
+    Some((idx.parse().ok()?, field))
+}
+
+/// Daftar perangkat yang terhubung ke ONU, dibaca dari parameter tersimpan
+/// (`Hosts.Host.{i}.*`, TR-098 maupun TR-181) dan dilengkapi info Wi-Fi (AssociatedDevice).
+async fn list_hosts(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    use std::collections::{BTreeMap, HashMap};
+    load_device(&st, id).await?;
+
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT path, value, updated_at FROM device_parameters WHERE device_id = ? AND path LIKE '%.Hosts.Host.%' ORDER BY path",
+    )
+    .bind(id)
+    .fetch_all(&st.db)
+    .await?;
+
+    let mut hosts: BTreeMap<u32, HashMap<String, String>> = BTreeMap::new();
+    let mut last_update = String::new();
+    for (path, value, upd) in rows {
+        if let Some((i, field)) = split_indexed(&path, ".Hosts.Host.") {
+            if !field.contains('.') {
+                hosts.entry(i).or_default().insert(field.to_string(), value);
+                if upd > last_update {
+                    last_update = upd;
+                }
+            }
+        }
+    }
+
+    // MAC klien Wi-Fi -> (indeks WLAN/AP, sinyal dBm bila ada)
+    let wifi_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT path, value FROM device_parameters WHERE device_id = ? AND path LIKE '%.AssociatedDevice.%' ORDER BY path",
+    )
+    .bind(id)
+    .fetch_all(&st.db)
+    .await?;
+    let mut assoc: BTreeMap<(String, u32), HashMap<String, String>> = BTreeMap::new();
+    for (path, value) in wifi_rows {
+        if let Some((i, field)) = split_indexed(&path, ".AssociatedDevice.") {
+            let ap = path[..path.find(".AssociatedDevice.").unwrap_or(0)].to_string();
+            if !field.contains('.') {
+                assoc.entry((ap, i)).or_default().insert(field.to_string(), value);
+            }
+        }
+    }
+    let mut wifi_by_mac: HashMap<String, (String, Option<String>)> = HashMap::new();
+    for ((ap, _), f) in &assoc {
+        let mac = f
+            .get("AssociatedDeviceMACAddress")
+            .or_else(|| f.get("MACAddress"))
+            .map(|m| m.to_ascii_uppercase());
+        if let Some(mac) = mac {
+            let sig = f
+                .get("SignalStrength")
+                .or_else(|| f.get("X_HW_RSSI"))
+                .cloned()
+                .filter(|v| !v.is_empty());
+            let label = ap.rsplit('.').next().map(|n| format!("WLAN {n}")).unwrap_or_else(|| ap.clone());
+            wifi_by_mac.insert(mac, (label, sig));
+        }
+    }
+
+    let truthy = |v: Option<&String>| matches!(v.map(|s| s.to_ascii_lowercase()).as_deref(), Some("1") | Some("true"));
+    let mut items = Vec::new();
+    for (i, f) in &hosts {
+        let get = |k: &str| f.get(k).cloned().unwrap_or_default();
+        let mac = get("PhysAddress").to_ascii_uppercase();
+        let iface = [get("InterfaceType"), get("Layer1Interface"), get("X_HW_AccessType")]
+            .into_iter()
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
+        let wifi = wifi_by_mac.get(&mac);
+        let conn = if wifi.is_some() || iface.to_ascii_lowercase().contains("802.11") || iface.to_ascii_lowercase().contains("wlan") || iface.to_ascii_lowercase().contains("wifi") {
+            "Wi-Fi"
+        } else if iface.is_empty() {
+            "—"
+        } else {
+            "LAN"
+        };
+        items.push(json!({
+            "index": i,
+            "mac": mac,
+            "ip": get("IPAddress"),
+            "hostname": get("HostName"),
+            "active": f.get("Active").map(|_| truthy(f.get("Active"))),
+            "connection": conn,
+            "interface": iface,
+            "wlan": wifi.map(|w| w.0.clone()),
+            "signal": wifi.and_then(|w| w.1.clone()),
+            "address_source": get("AddressSource"),
+            "lease_remaining": get("LeaseTimeRemaining"),
+        }));
+    }
+    let active = items.iter().filter(|h| h["active"] == json!(true)).count();
+    let wifi_n = items.iter().filter(|h| h["connection"] == "Wi-Fi").count();
+    // Beberapa vendor tidak mengisi Active -> jumlah aktif = total.
+    let has_active = items.iter().any(|h| !h["active"].is_null());
+    Ok(Json(json!({
+        "total": items.len(),
+        "active": if has_active { active } else { items.len() },
+        "wifi": wifi_n,
+        "lan": items.iter().filter(|h| h["connection"] == "LAN").count(),
+        "updated_at": if last_update.is_empty() { Value::Null } else { json!(last_update) },
+        "items": items,
+    })))
+}
+
+/// Minta ONU mengirim ulang tabel host + klien Wi-Fi (GetParameterValues pada subtree).
+async fn refresh_hosts(State(st): State<AppState>, Path(id): Path<i64>, body: Option<Json<SummonOpt>>) -> ApiResult {
+    let d = load_device(&st, id).await?;
+    let root = &d.data_model_root;
+    let names = if root == "Device" {
+        vec![format!("{root}.Hosts."), format!("{root}.WiFi.AccessPoint.")]
+    } else {
+        vec![format!("{root}.LANDevice.1.Hosts."), format!("{root}.LANDevice.1.WLANConfiguration.")]
+    };
+    let tid = provision::create_task(&st.db, d.id, "GetParameterValues", json!({ "names": names })).await.map_err(bad)?;
+    queued(&st, &d, vec![tid], body.map(|b| b.summon).unwrap_or(true)).await
 }

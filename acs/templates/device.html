@@ -110,6 +110,47 @@
     </div>
   </div>
 
+  <!-- ============ HOSTS ============ -->
+  <div x-show="tab === 'hosts'" x-cloak class="space-y-4">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="card p-4"><p class="text-xs text-slate-500">Total terdaftar</p><p class="text-2xl font-semibold" x-text="hosts.total ?? 0"></p></div>
+      <div class="card p-4"><p class="text-xs text-slate-500">Aktif sekarang</p><p class="text-2xl font-semibold text-emerald-600" x-text="hosts.active ?? 0"></p></div>
+      <div class="card p-4"><p class="text-xs text-slate-500">Via Wi-Fi</p><p class="text-2xl font-semibold" x-text="hosts.wifi ?? 0"></p></div>
+      <div class="card p-4"><p class="text-xs text-slate-500">Via LAN</p><p class="text-2xl font-semibold" x-text="hosts.lan ?? 0"></p></div>
+    </div>
+    <div class="card overflow-hidden">
+      <div class="px-5 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-3 justify-between items-center">
+        <div><h2 class="font-semibold">Perangkat yang terhubung ke ONU</h2>
+          <p class="text-xs text-slate-500">Data terakhir: <span x-text="hosts.updated_at ? ago(hosts.updated_at) : 'belum pernah diambil'"></span></p></div>
+        <div class="flex gap-2 items-center">
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" x-model="onlyActive"> Hanya aktif</label>
+          <button class="btn-primary" @click="refreshHosts()" :disabled="busy"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Ambil dari ONU</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 dark:bg-slate-800/50"><tr><th class="th">#</th><th class="th">Hostname</th><th class="th">IP</th><th class="th">MAC</th><th class="th">Koneksi</th><th class="th">Sinyal</th><th class="th">Status</th><th class="th">Sumber IP</th><th class="th">Sisa lease</th></tr></thead>
+          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+            <template x-for="h in (hosts.items || []).filter(x => !onlyActive || x.active !== false)" :key="h.index">
+              <tr>
+                <td class="td text-slate-500" x-text="h.index"></td>
+                <td class="td" x-text="h.hostname || '—'"></td>
+                <td class="td mono" x-text="h.ip || '—'"></td>
+                <td class="td mono text-xs" x-text="h.mac || '—'"></td>
+                <td class="td"><span class="badge" :class="h.connection === 'Wi-Fi' ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'" x-text="h.connection + (h.wlan ? ' · ' + h.wlan : '')"></span></td>
+                <td class="td mono text-xs" x-text="h.signal ? h.signal + ' dBm' : '—'"></td>
+                <td class="td"><span class="badge" :class="h.active === false ? 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400' : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'" x-text="h.active === false ? 'Tidak aktif' : (h.active ? 'Aktif' : '—')"></span></td>
+                <td class="td text-xs text-slate-500" x-text="h.address_source || '—'"></td>
+                <td class="td text-xs text-slate-500" x-text="h.lease_remaining && h.lease_remaining !== '0' ? h.lease_remaining + ' dtk' : '—'"></td>
+              </tr>
+            </template>
+            <tr x-show="!(hosts.items || []).length"><td colspan="9" class="td text-center text-slate-500 py-8">Belum ada data. Klik <b>Ambil dari ONU</b> (atau Refresh Parameter) lalu tunggu ONU merespons.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ PARAMETERS ============ -->
   <div x-show="tab === 'params'" x-cloak>
     <div class="card p-4 mb-4 flex flex-wrap gap-3 items-end">
@@ -236,10 +277,10 @@ function devicePage(id) {
   const base = '/api/devices/' + id;
   return {
     id, d: {}, info: {}, tab: 'overview', busy: false,
-    tabs: [{ id: 'overview', label: 'Ringkasan & Quick Actions' }, { id: 'params', label: 'Parameter' }, { id: 'tasks', label: 'Task Queue' }, { id: 'xml', label: 'XML Inspector' }],
+    tabs: [{ id: 'overview', label: 'Ringkasan & Quick Actions' }, { id: 'hosts', label: 'Perangkat Terhubung' }, { id: 'params', label: 'Parameter' }, { id: 'tasks', label: 'Task Queue' }, { id: 'xml', label: 'XML Inspector' }],
     tagInput: '', wifi: { index: 1, ssid: '', password: '' }, pppoe: { username: '', password: '' }, periodic: null,
     cr: { username: '', password: '', push: false }, files: [], fileId: '',
-    params: [], paramTotal: 0, pq: '', tasks: [], logs: [], sel: null, live: false,
+    hosts: {}, onlyActive: false, params: [], paramTotal: 0, pq: '', tasks: [], logs: [], sel: null, live: false,
     custom: { method: 'GetParameterValues', payload: '', summon: true },
     examples: {
       GetParameterValues: '{\n  "names": ["{root}.DeviceInfo."]\n}',
@@ -254,12 +295,12 @@ function devicePage(id) {
       const h = location.hash.replace('#', '');
       if (this.tabs.some(t => t.id === h)) this.tab = h;
       await this.loadDevice();
-      this.loadTasks(); this.loadParams(); this.loadLogs();
+      this.loadTasks(); this.loadParams(); this.loadLogs(); this.loadHosts();
       api('GET', '/api/files').then(r => this.files = r.items).catch(() => {});
       setInterval(() => { this.loadDevice(true); this.loadTasks(true); }, 10000);
       setInterval(() => { if (this.live && this.tab === 'xml') this.loadLogs(true); }, 3000);
     },
-    setTab(t) { this.tab = t; history.replaceState(null, '', '#' + t); this.$nextTick(icons); if (t === 'xml') this.loadLogs(); if (t === 'params') this.loadParams(); },
+    setTab(t) { this.tab = t; history.replaceState(null, '', '#' + t); this.$nextTick(icons); if (t === 'xml') this.loadLogs(); if (t === 'params') this.loadParams(); if (t === 'hosts') this.loadHosts(); },
     async loadDevice(quiet) {
       try {
         this.info = await api('GET', base); this.d = this.info.device;
@@ -287,7 +328,7 @@ function devicePage(id) {
         ['Uptime', s.uptime ? fmtUptime(s.uptime) : null], ['Periodic Inform', s.periodic_interval ? s.periodic_interval + ' dtk' : null],
         ['Connection Request URL', d.connection_request_url], ['Event terakhir', d.last_events],
         ['Inform terakhir', d.last_inform_at ? fmtTs(d.last_inform_at) + ' (' + ago(d.last_inform_at) + ')' : null],
-        ['Terdaftar', fmtTs(d.created_at)], ['Jumlah parameter', String(this.info.param_count ?? '')],
+        ['Terdaftar', fmtTs(d.created_at)], ['Perangkat terhubung', this.hosts.total !== undefined ? this.hosts.active + ' aktif / ' + this.hosts.total + ' total' : null], ['Jumlah parameter', String(this.info.param_count ?? '')],
       ];
     },
     pendingCount() { return this.tasks.filter(t => t.status === 'pending' || t.status === 'sent').length; },
@@ -328,6 +369,10 @@ function devicePage(id) {
     async saveTags() {
       try { await api('PUT', base, { tags: this.tagInput }); toast('Tag disimpan'); this.loadDevice(); } catch (e) { toast(e.message, 'err'); }
     },
+    async loadHosts() {
+      try { this.hosts = await api('GET', base + '/hosts'); this.$nextTick(icons); } catch (e) { toast(e.message, 'err'); }
+    },
+    refreshHosts() { return this.run(() => api('POST', base + '/hosts', { summon: true }), 'Permintaan daftar perangkat terhubung diantrekan'); },
     async loadParams() {
       try { const r = await api('GET', base + '/parameters?' + new URLSearchParams({ q: this.pq, limit: 2000 })); this.params = r.items; this.paramTotal = r.total; this.$nextTick(icons); }
       catch (e) { toast(e.message, 'err'); }
@@ -349,7 +394,7 @@ function devicePage(id) {
       try {
         const before = this.pendingCount();
         this.tasks = (await api('GET', base + '/tasks')).items;
-        if (before && !this.pendingCount() && this.tab === 'params') this.loadParams();
+        if (before && !this.pendingCount()) { if (this.tab === 'params') this.loadParams(); if (this.tab === 'hosts') this.loadHosts(); }
         this.$nextTick(icons);
       } catch (e) { if (!quiet) toast(e.message, 'err'); }
     },
