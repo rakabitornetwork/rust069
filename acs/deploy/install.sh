@@ -351,15 +351,22 @@ if [[ ! -f "$ENV_FILE" ]]; then
   fi
   ADMIN_PASS_GEN=$(rand 20)
   CWMP_PASS_GEN=$(rand 20)
+  CR_PASS_GEN=$(rand 16)   # kredensial Connection Request, berbeda di setiap pemasangan
   sed -e "s|^CWMP_PORT=.*|CWMP_PORT=$CWMP_PORT|" \
       -e "s|^ADMIN_PORT=.*|ADMIN_PORT=$ADMIN_PORT|" \
       -e "s|__ADMIN_PASS__|$ADMIN_PASS_GEN|" \
       -e "s|__CWMP_PASSWORD__|$CWMP_PASS_GEN|" \
+      -e "s|__CR_PASSWORD__|$CR_PASS_GEN|" \
       -e "s|__ACS_PUBLIC_URL__|$ACS_PUBLIC_URL|" \
       "$HERE/acs.env.example" > "$ENV_FILE"
   c_ok "Konfigurasi dibuat: $ENV_FILE (password acak)"
 else
   c_ok "Konfigurasi lama dipertahankan: $ENV_FILE"
+  # Tidak diganti otomatis: modem yang sudah diatur dengan nilai lama akan menolak Connection Request.
+  if [[ "$(get CR_PASSWORD)" == "msn" ]]; then
+    c_warn "Connection Request masih memakai password bawaan lama (msn) yang mudah ditebak."
+    echo "      Ganti CR_PASSWORD di $ENV_FILE dan di modem, lalu: systemctl restart acs"
+  fi
 fi
 chown root:"$APP_USER" "$ENV_FILE"
 chmod 640 "$ENV_FILE"

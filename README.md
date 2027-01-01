@@ -68,8 +68,8 @@ Kebutuhan:
 ### Opsi A: dari paket rilis (paling cepat, tanpa compile)
 
 ```bash
-curl -fLO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz
-curl -fLO https://github.com/rakabitornetwork/rust069/releases/download/v0.1.0/acs-deploy.tar.gz.sha256
+curl -fLO https://github.com/rakabitornetwork/rust069/releases/latest/download/acs-deploy.tar.gz
+curl -fLO https://github.com/rakabitornetwork/rust069/releases/latest/download/acs-deploy.tar.gz.sha256
 sha256sum -c acs-deploy.tar.gz.sha256
 tar xzf acs-deploy.tar.gz && cd acs-deploy
 sudo ./install.sh
@@ -211,7 +211,7 @@ File: **`/etc/acs/acs.env`**. Setelah mengubahnya, jalankan `sudo systemctl rest
 | `CWMP_USERNAME` / `CWMP_PASSWORD` | `acs` / acak | Kredensial yang diisi di ONT |
 | `ADMIN_USER` / `ADMIN_PASS` | `admin` / acak | Login awal dashboard |
 | `ADMIN_COOKIE_SECURE` | `false` | Isi `true` jika dashboard di belakang HTTPS |
-| `CR_USERNAME` / `CR_PASSWORD` | `msn` / `msn` | Kredensial Connection Request default (bisa diatur per perangkat) |
+| `CR_USERNAME` / `CR_PASSWORD` | `acs` / acak | Kredensial Connection Request default (bisa diatur per perangkat). Pemasangan lama tetap memakai nilainya sendiri; ganti jika masih `msn` |
 | `CR_TIMEOUT_SECS` | `10` | Timeout Summon |
 | `FILES_DIR` | `/var/lib/acs/files` | Folder firmware/config |
 | `ACS_PUBLIC_URL` | otomatis | URL CWMP publik untuk link download firmware |

@@ -1,6 +1,6 @@
 [package]
 name = "acs-tr069"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Lightweight TR-069 / CWMP Auto Configuration Server with embedded admin dashboard"
 license = "MIT"
