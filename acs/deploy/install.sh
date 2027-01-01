@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Installer TR-069 ACS untuk VPS Linux (systemd).  Jalankan sebagai root:
+#  Installer RACS (TR-069 ACS) untuk VPS Linux (systemd).  Jalankan sebagai root:
 #
 #     tar xzf acs-deploy.tar.gz && cd acs-deploy && sudo ./install.sh
 #  atau langsung dari git clone (otomatis build dari source):
@@ -15,7 +15,7 @@
 #     ON_CONFLICT=ask|port|stop|stop-genieacs|abort
 #                                         Jika port sudah dipakai layanan lain (mis. GenieACS):
 #                                           ask   = tanya interaktif (default bila ada terminal)
-#                                           port  = ACS ini otomatis pakai port bebas berikutnya
+#                                           port  = RACS otomatis pakai port bebas berikutnya
 #                                           stop  = nonaktifkan layanan/container pemilik port saja
 #                                           stop-genieacs = nonaktifkan SEMUA layanan GenieACS
 #                                           abort = berhenti dengan pesan (default tanpa terminal)
@@ -54,7 +54,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   systemctl disable --now acs.service 2>/dev/null || true
   rm -f "$UNIT" && systemctl daemon-reload
   rm -rf "$BIN_DIR"
-  c_ok "ACS dihapus. Data ($DATA_DIR) dan konfigurasi ($ENV_FILE) TIDAK dihapus."
+  c_ok "RACS dihapus. Data ($DATA_DIR) dan konfigurasi ($ENV_FILE) TIDAK dihapus."
   LIST=$ENV_DIR/disabled-by-installer
   if [[ -s "$LIST" ]]; then
     c_info "Layanan yang dulu dinonaktifkan installer:"; sed 's/^/     /' "$LIST"
@@ -219,9 +219,9 @@ resolve_port() {
   mode=${ON_CONFLICT:-}
   if [[ -z "$mode" ]]; then
     if can_ask; then
-      echo "   1) Pakai port lain untuk ACS ini (saran: $suggest) — layanan lain tetap jalan"
+      echo "   1) Pakai port lain untuk RACS (saran: $suggest) — layanan lain tetap jalan"
       if [[ $stoppable == 1 ]]; then
-        echo "   2) Nonaktifkan $what — CPE yang mengarah ke port $port akan pindah ke ACS ini"
+        echo "   2) Nonaktifkan $what — CPE yang mengarah ke port $port akan pindah ke RACS"
       else
         echo "   2) (tidak tersedia: pemilik port tidak bisa dimatikan otomatis dengan aman)"
       fi
@@ -262,7 +262,7 @@ resolve_port() {
       wait_port_free "$port" ;;
     abort|*)
       die "Port $port ($var) bentrok dengan '$owner'. Jalankan ulang dengan salah satu:
-   sudo ON_CONFLICT=port ./install.sh   # ACS ini pakai port lain (mis. $suggest)
+   sudo ON_CONFLICT=port ./install.sh   # RACS pakai port lain (mis. $suggest)
    sudo ON_CONFLICT=stop ./install.sh   # nonaktifkan ${what:-pemilik port} (jika aman)$([[ $genie == 1 ]] && printf '\n   sudo STOP_GENIEACS=1 ./install.sh    # nonaktifkan semua layanan GenieACS')
    sudo $var=<port> ./install.sh   # tentukan port sendiri" ;;
   esac
@@ -282,7 +282,7 @@ c_ok "Port bebas: CWMP $CWMP_PORT, dashboard $ADMIN_PORT"
 # ----------------------------------------------------------------- 1. user & folder
 c_info "Menyiapkan user dan folder"
 # Akun sistem = UID < 1000 dan tanpa shell login. Akun biasa (mis. akun hosting Virtualmin
-# bernama 'acs') TIDAK dipakai, supaya pemiliknya tidak bisa membaca password & database ACS.
+# bernama 'acs') TIDAK dipakai, supaya pemiliknya tidak bisa membaca password & database RACS.
 is_system_user() {
   local uid shell
   IFS=: read -r _ _ uid _ _ _ shell < <(getent passwd "$1") || return 1
@@ -294,7 +294,7 @@ for u in acs acs-tr069; do
   elif is_system_user "$u"; then
     APP_USER=$u; break
   else
-    c_warn "User '$u' sudah ada sebagai akun biasa ($(getent passwd "$u" | cut -d: -f5,6,7)) — tidak dipakai untuk ACS"
+    c_warn "User '$u' sudah ada sebagai akun biasa ($(getent passwd "$u" | cut -d: -f5,6,7)) — tidak dipakai untuk RACS"
   fi
 done
 [[ -n "$APP_USER" ]] || die "User 'acs' dan 'acs-tr069' sudah dipakai akun biasa. Buat user sistem secara manual."
@@ -408,8 +408,8 @@ for _ in $(seq 1 15); do
   if curl -fs -m 2 "http://$CHECK_HOST:${ADMIN_PORT:-8080}/healthz" >/dev/null; then ok=1; break; fi
   sleep 1
 done
-[[ $ok == 1 ]] || { journalctl -u acs.service -n 30 --no-pager; die "ACS tidak merespons — lihat log di atas"; }
-c_ok "ACS berjalan ($(systemctl show -p MainPID --value acs.service))"
+[[ $ok == 1 ]] || { journalctl -u acs.service -n 30 --no-pager; die "RACS tidak merespons — lihat log di atas"; }
+c_ok "RACS berjalan ($(systemctl show -p MainPID --value acs.service))"
 
 PUB=$(get ACS_PUBLIC_URL); HOST=${PUB#http://}; HOST=${HOST%%:*}
 echo

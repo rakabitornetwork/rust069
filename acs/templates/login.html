@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Login · TR-069 ACS</title>
+  <title>Login · RACS</title>
   <script>
     if (localStorage.theme === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
       document.documentElement.classList.add('dark');
@@ -17,8 +17,8 @@
   <div class="w-full max-w-sm">
     <div class="flex flex-col items-center mb-6">
       <div class="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-3"><i data-lucide="router" class="w-7 h-7"></i></div>
-      <h1 class="text-xl font-semibold">TR-069 ACS</h1>
-      <p class="text-sm text-slate-500">Masuk ke dashboard admin</p>
+      <h1 class="text-xl font-semibold">RACS</h1>
+      <p class="text-sm text-slate-500">TR-069 ACS · Masuk ke dashboard admin</p>
     </div>
     <form method="post" action="/login" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 shadow-sm">
       {% if error %}

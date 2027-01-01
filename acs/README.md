@@ -1,6 +1,6 @@
-# TR-069 ACS (Rust)
+# RACS: TR-069 ACS (Rust)
 
-Auto Configuration Server (ACS) **TR-069 / CWMP** dalam satu binary Rust (~7 MB): server CWMP untuk CPE (ONT/router), database SQLite (WAL, auto-migrate), dan dashboard admin web yang ikut di-embed di dalam binary. Tidak butuh Node.js/npm, database eksternal, maupun file template terpisah.
+**RACS** adalah Auto Configuration Server (ACS) **TR-069 / CWMP** dalam satu binary Rust (~7 MB): server CWMP untuk CPE (ONT/router), database SQLite (WAL, auto-migrate), dan dashboard admin web yang ikut di-embed di dalam binary. Tidak butuh Node.js/npm, database eksternal, maupun file template terpisah.
 
 | Komponen | Port default | Fungsi |
 |---|---|---|
@@ -172,7 +172,7 @@ Buat `/etc/systemd/system/acs.service`:
 
 ```ini
 [Unit]
-Description=TR-069 ACS (CWMP) server
+Description=RACS - TR-069 ACS (CWMP) server
 After=network-online.target
 Wants=network-online.target
 

@@ -1,5 +1,5 @@
-DEPLOY TR-069 ACS KE VPS
-========================
+DEPLOY RACS (TR-069 ACS) KE VPS
+===============================
 
 1. Upload paket ke VPS:
      scp acs-deploy.tar.gz root@IP-VPS:/root/
@@ -14,12 +14,12 @@ DEPLOY TR-069 ACS KE VPS
 
    Jika VPS sudah menjalankan GenieACS (port 7547, 7557, 7567, 3000), installer mendeteksi
    bentrok port dan menawarkan pilihan:
-     1) ACS ini pakai port lain (mis. 7548) — GenieACS tetap jalan
+     1) RACS pakai port lain (mis. 7548) — GenieACS tetap jalan
      2) Nonaktifkan layanan pemilik port saja (mis. genieacs-cwmp.service atau container Docker)
      3) Hentikan SEMUA layanan GenieACS (cwmp, nbi, fs, ui) — MongoDB tidak disentuh
      4) Batal
 
-   Ganti GenieACS sepenuhnya & pakai port 3000 untuk dashboard ACS ini:
+   Ganti GenieACS sepenuhnya & pakai port 3000 untuk dashboard RACS:
      sudo STOP_GENIEACS=1 ADMIN_PORT=3000 ./install.sh
    (bisa juga dijalankan ulang di atas instalasi yang sudah ada; ADMIN_PORT ditulis ke acs.env)
 

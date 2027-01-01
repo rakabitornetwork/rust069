@@ -1,5 +1,5 @@
 [Unit]
-Description=TR-069 ACS (CWMP) server
+Description=RACS - TR-069 ACS (CWMP) server
 After=network-online.target
 Wants=network-online.target
 

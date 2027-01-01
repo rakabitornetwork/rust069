@@ -1,6 +1,6 @@
-# Teslatech TR-069 ACS
+# RACS: Teslatech TR-069 ACS
 
-Auto Configuration Server **TR-069 / CWMP** yang ditulis dengan Rust untuk mengelola ONT/router pelanggan dari jarak jauh, misalnya mengganti Wi-Fi, PPPoE, reboot, upgrade firmware, dan auto-provisioning.
+**RACS** adalah Auto Configuration Server **TR-069 / CWMP** yang ditulis dengan Rust untuk mengelola ONT/router pelanggan dari jarak jauh, misalnya mengganti Wi-Fi, PPPoE, reboot, upgrade firmware, dan auto-provisioning.
 
 Semuanya ada dalam **satu binary** (~7 MB):
 - server CWMP;
@@ -121,12 +121,12 @@ sudo ADMIN_ALLOW_IP=203.0.113.5 ./install.sh
 
 ## Berdampingan dengan GenieACS
 
-GenieACS memakai port **7547** (CWMP), 7557, 7567, dan **3000** (UI), sehingga bisa bentrok dengan port CWMP maupun dashboard ACS ini. Installer mendeteksi ini dan menawarkan pilihan:
+GenieACS memakai port **7547** (CWMP), 7557, 7567, dan **3000** (UI), sehingga bisa bentrok dengan port CWMP maupun dashboard RACS. Installer mendeteksi ini dan menawarkan pilihan:
 
 ```
 ! Port 7547 (CWMP_PORT) sudah dipakai oleh proses 'node' (unit: genieacs-cwmp.service)
-   1) Pakai port lain untuk ACS ini (saran: 7548) — layanan lain tetap jalan
-   2) Nonaktifkan service systemd genieacs-cwmp.service — CPE yang mengarah ke port 7547 akan pindah ke ACS ini
+   1) Pakai port lain untuk RACS (saran: 7548) — layanan lain tetap jalan
+   2) Nonaktifkan service systemd genieacs-cwmp.service — CPE yang mengarah ke port 7547 akan pindah ke RACS
    3) Hentikan SEMUA layanan GenieACS (genieacs-cwmp.service genieacs-fs.service genieacs-nbi.service genieacs-ui.service)
    4) Batal
 ```
@@ -134,16 +134,16 @@ GenieACS memakai port **7547** (CWMP), 7557, 7567, dan **3000** (UI), sehingga b
 | Pilihan | Cocok untuk | Perintah tanpa tanya |
 |---|---|---|
 | 1. Port lain | Uji coba atau migrasi bertahap: kedua ACS berjalan, ONT dipindah satu per satu ke port baru | `sudo ON_CONFLICT=port ./install.sh` |
-| 2. Nonaktifkan pemilik port | Hanya mematikan layanan yang bentrok, misalnya `genieacs-cwmp`. ONT yang mengarah ke `:7547` langsung ditangani ACS ini | `sudo ON_CONFLICT=stop ./install.sh` |
+| 2. Nonaktifkan pemilik port | Hanya mematikan layanan yang bentrok, misalnya `genieacs-cwmp`. ONT yang mengarah ke `:7547` langsung ditangani RACS | `sudo ON_CONFLICT=stop ./install.sh` |
 | 3. Hentikan semua GenieACS | Pindah total. GenieACS (cwmp, nbi, fs, ui) berhenti dan port 7547 serta 3000 bebas | `sudo STOP_GENIEACS=1 ./install.sh` |
 
-**Contoh: mengganti GenieACS sepenuhnya dan memakai port 3000 untuk dashboard ACS ini**
+**Contoh: mengganti GenieACS sepenuhnya dan memakai port 3000 untuk dashboard RACS**
 
 ```bash
 sudo STOP_GENIEACS=1 ADMIN_PORT=3000 ./install.sh
 ```
 
-Perintah ini juga bisa dijalankan di atas instalasi ACS yang sudah ada. `ADMIN_PORT` baru akan ditulis ke `/etc/acs/acs.env`.
+Perintah ini juga bisa dijalankan di atas instalasi RACS yang sudah ada. `ADMIN_PORT` baru akan ditulis ke `/etc/acs/acs.env`.
 
 Catatan:
 - Pilihan 2 hanya mematikan layanan yang memakai port tersebut (atau container Docker-nya). Pilihan 3 mematikan semua unit `genieacs-*` dan container berimage `genieacs`. MongoDB tidak disentuh, jadi data GenieACS tetap utuh.
@@ -267,7 +267,7 @@ journalctl -u acs -f
 # Upgrade: jalankan installer dari paket/clone versi baru (konfigurasi & data tetap)
 sudo ./install.sh
 
-# Backup online (aman saat ACS berjalan)
+# Backup online (aman saat RACS berjalan)
 sudo sqlite3 /var/lib/acs/acs.db ".backup '/root/acs-$(date +%F).db'"
 sudo tar czf /root/acs-files-$(date +%F).tgz /var/lib/acs/files /etc/acs
 
